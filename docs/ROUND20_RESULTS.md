@@ -191,3 +191,24 @@ return {
 - Tick 95499: `tend` (ok=True): tend: collected 1x coal, 1x stone; refueled 0, fed 0 furnace(s), fixed 0 spilling drill(s); picked up 1 drill(s) whose ore ran out
 - Tick 95792: `tend` (ok=True): tend: collected 1x coal; refueled 0, fed 0 furnace(s), fixed 0 spilling drill(s)
 
+
+## Round 20b (Sonnet pass)
+
+Commands and results (repo at a2beda8 for runs 1-3):
+- `.venv/Scripts/python -m pytest -q` -> `157 passed`
+- Lua syntax check (luacheck.py mod/control.lua mod/scripts/*.lua) -> all `OK`
+- `.venv/Scripts/python tests/ingame/run_selftest.py base_site stamp_red_feed base_red_chain trunk_feed base_frame` -> `15/15 passed`
+  (base_site; stamp_red_feed x4; base_red_chain x4; trunk_feed north/east; base_frame x4; all PASS, no mod change needed)
+- Soak 1: `.venv/Scripts/python tests/ingame/gate.py --mode quick --buildbook` (a2beda8) -> `GATE PASSED`, pass bar NOT MET
+  (bootstrap yes, power yes, automation researched NO, red cell NO). Stuck at the `power` step from minute ~2:
+  `build_power: a boiler and steam engine already exist` repeated, because `_step_power_done` read
+  `by_type["generator"]` but perception names the entity `steam-engine`. Fixed in b39fd5c.
+- Soak 2: same command (b39fd5c) -> `GATE PASSED`, pass bar NOT MET. Score line:
+  `| 2026-11-07 18:08 | b39fd5c | 424242 | ON | 46.0 | 30.0 | 15.0 | 0.0 | 0 | 0 | 36.0% |`
+  Build book now passes `bootstrap` and `power`, and stalls at `research_bootstrap` (goal stays "automation" to the end):
+  `craft_for automation-science-pack` is refused 26x ("locked - hand-craft 1x NEW lab") and `research automation`
+  fails 26x ("prerequisites missing"). The step ignored `research.triggers`. Fixed in 4797194 (not soaked: soak cap of 2 reached).
+- Final: pytest `159 passed`.
+
+Next blocker: re-soak with 4797194 to confirm research_bootstrap clears; also bootstrap regresses when burner drills
+deplete (goto far ore + rebuild loops), and `tend` dominates (164 of ~190 autopilot turns).
