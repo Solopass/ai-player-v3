@@ -61,7 +61,7 @@ def test_buildbook_research_bootstrap_step():
         "buildbook_enabled": True,
         "factory": {
             "miners_by_resource": {"coal": 1, "iron-ore": 2, "copper-ore": 1, "stone": 1},
-            "by_type": {"boiler": 1, "generator": 2, "lab": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
         "research": {"done": {}, "current": None},
@@ -76,7 +76,7 @@ def test_buildbook_fields_step():
         "buildbook_enabled": True,
         "factory": {
             "miners_by_resource": {"coal": 1, "iron-ore": 2, "copper-ore": 1, "stone": 1},
-            "by_type": {"boiler": 1, "generator": 2, "lab": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
         "research": {"done": {"automation": True, "electric-mining-drill": True}},
@@ -104,7 +104,7 @@ def test_buildbook_base_frame_steps():
         "buildbook_enabled": True,
         "factory": {
             "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
-            "by_type": {"boiler": 1, "generator": 2, "lab": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
         "research": {"done": {"automation": True, "electric-mining-drill": True}},
@@ -156,7 +156,7 @@ def test_buildbook_trunks_step():
         "buildbook_enabled": True,
         "factory": {
             "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
-            "by_type": {"boiler": 1, "generator": 2, "lab": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
         "research": {"done": {"automation": True, "electric-mining-drill": True}},
@@ -190,7 +190,7 @@ def test_buildbook_red_and_lab_step():
         "buildbook_enabled": True,
         "factory": {
             "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
-            "by_type": {"boiler": 1, "generator": 2, "lab": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
         "research": {"done": {"automation": True, "electric-mining-drill": True}},
@@ -280,3 +280,11 @@ def test_bootstrap_no_goto_when_ore_is_near():
     }
     moves = [m for m, _, _ in buildbook.candidates(p)]
     assert not any(m.get("skill") == "goto" for m in moves[:3])
+
+
+def test_power_done_uses_real_entity_names():
+    from bridge import buildbook
+    p = {"power": {"has_grid": True}, "factory": {"by_type": {"boiler": 1, "steam-engine": 2}}}
+    assert buildbook._step_power_done(p)
+    p["factory"]["by_type"] = {"boiler": 1, "generator": 2}
+    assert not buildbook._step_power_done(p)

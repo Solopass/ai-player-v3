@@ -170,7 +170,7 @@ def _step_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
 
 def _step_power_done(p: dict) -> bool:
     power = p.get("power") or {}
-    return bool(power.get("has_grid") and _by_type(p, "boiler") >= 1 and _by_type(p, "generator") >= 2)
+    return bool(power.get("has_grid") and _by_type(p, "boiler") >= 1 and _by_type(p, "steam-engine") >= 2)
 
 
 def _step_power_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
@@ -307,7 +307,7 @@ def _step_red_and_lab_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
 
 
 def _step_logistics_and_green_done(p: dict) -> bool:
-    return _tech(p, "logistic-science-pack") and _by_type(p, "assembling-machine") >= 8
+    return _tech(p, "logistic-science-pack") and sum(_by_type(p, n) for n in ("assembling-machine-1", "assembling-machine-2", "assembling-machine-3")) >= 8
 
 
 def _step_logistics_and_green_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
