@@ -253,3 +253,30 @@ def test_planner_candidates_delegates_to_buildbook():
     moves = list(planner._candidates(p))
     assert len(moves) == 1
     assert moves[0][0]["skill"] == "build_power"
+
+
+def test_bootstrap_walks_to_far_ore_before_placing_drill():
+    from bridge import buildbook
+    p = {
+        "buildbook_enabled": True,
+        "inventory": {"main": {"burner-mining-drill": 2, "stone": 20}},
+        "factory": {"miners_by_resource": {"coal": 1}},
+        "landmarks": {"resources": [{"name": "iron-ore", "x": 20, "y": 19, "distance": 70}]},
+    }
+    moves = [m for m, _, _ in buildbook.candidates(p)]
+    gi = next(i for i, m in enumerate(moves) if m.get("skill") == "goto")
+    bi = next(i for i, m in enumerate(moves) if m.get("skill") == "build_miner")
+    assert moves[gi]["position"] == {"x": 20, "y": 19}
+    assert gi < bi
+
+
+def test_bootstrap_no_goto_when_ore_is_near():
+    from bridge import buildbook
+    p = {
+        "buildbook_enabled": True,
+        "inventory": {"main": {"burner-mining-drill": 2, "stone": 20}},
+        "factory": {"miners_by_resource": {"coal": 1}},
+        "landmarks": {"resources": [{"name": "iron-ore", "x": 5, "y": 5, "distance": 20}]},
+    }
+    moves = [m for m, _, _ in buildbook.candidates(p)]
+    assert not any(m.get("skill") == "goto" for m in moves[:3])

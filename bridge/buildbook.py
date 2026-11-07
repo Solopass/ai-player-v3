@@ -137,6 +137,14 @@ def _step_bootstrap_done(p: dict) -> bool:
     return True
 
 
+def _goto_ore(p: dict, resource: str, limit: int | None = None) -> Iterator[tuple[dict, str, bool]]:
+    """Walk to a patch first when it is beyond build_miner/gather reach (they search ~64/40 tiles
+    around the character and fail with "goto it first" otherwise)."""
+    from . import planner  # lazy: planner imports this module
+    yield from planner._goto_far(p, planner._landmark(p, resource), resource,
+                                 planner.FAR if limit is None else limit)
+
+
 def _step_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
     inv = _inv(p)
     factory = p.get("factory") or {}
@@ -151,7 +159,10 @@ def _step_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
             yield ({"skill": "craft_for", "item": "burner-mining-drill", "count": 1},
                    f"craft burner drill for {resource}", True)
         if inv.get("stone", 0) < 5 and output == "furnace":
+            from . import planner
+            yield from _goto_ore(p, "stone", planner.GATHER_NEAR)
             yield {"skill": "gather", "item": "stone", "count": 20}, "stone for furnace", True
+        yield from _goto_ore(p, resource)
         yield ({"skill": "build_miner", "resource": resource, "output": output},
                f"place burner drill on {resource}", True)
     yield {"skill": "tend"}, "keep drills and furnaces fed", True
@@ -205,9 +216,11 @@ def _step_fields_done(p: dict) -> bool:
 
 def _step_fields_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
     if not _has_field(p, "iron-ore"):
+        yield from _goto_ore(p, "iron-ore")
         yield ({"skill": "build_miner", "resource": "iron-ore", "output": "field", "plate_belt": True},
                "build electric iron mining field with smelting", True)
     elif not _has_field(p, "copper-ore"):
+        yield from _goto_ore(p, "copper-ore")
         yield ({"skill": "build_miner", "resource": "copper-ore", "output": "field", "plate_belt": True},
                "build electric copper mining field with smelting", True)
 
