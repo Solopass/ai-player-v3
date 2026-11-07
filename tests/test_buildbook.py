@@ -288,3 +288,22 @@ def test_power_done_uses_real_entity_names():
     assert buildbook._step_power_done(p)
     p["factory"]["by_type"] = {"boiler": 1, "generator": 2}
     assert not buildbook._step_power_done(p)
+
+
+def test_buildbook_research_bootstrap_handles_craft_trigger():
+    p = {
+        "buildbook_enabled": True,
+        "factory": {
+            "miners_by_resource": {"coal": 1, "iron-ore": 2, "copper-ore": 1, "stone": 1},
+            "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
+        },
+        "power": {"has_grid": True},
+        "research": {"done": {}, "current": None,
+                     "triggers": [{"tech": "automation-science-pack", "type": "craft-item",
+                                   "target": "lab", "count": 1}]},
+        "inventory": {"main": {"lab": 0}},
+    }
+    moves = list(buildbook.candidates(p))
+    assert moves[0][0] == {"skill": "craft_for", "item": "lab", "count": 1}
+    assert not any(m[0].get("skill") == "research" for m in moves)
+    assert not any(m[0].get("item") == "automation-science-pack" for m in moves)

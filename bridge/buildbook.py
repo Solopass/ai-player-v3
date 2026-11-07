@@ -197,6 +197,21 @@ def _step_research_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
         else:
             yield {"skill": "craft_for", "item": "lab", "count": 1}, "craft a lab for research", True
 
+    # 2.x trigger techs (e.g. automation-science-pack: hand-craft 1 NEW lab) are unlocked by doing
+    # something, not by research; until that is done, packs are locked and research can't queue.
+    triggers = [t for t in research.get("triggers") or [] if isinstance(t, dict) and t.get("target")]
+    for t in triggers:
+        target, n = t["target"], int(t.get("count") or 1)
+        if t.get("type") == "craft-item" and not str(target).endswith(("-plate", "-brick")):
+            yield ({"skill": "craft_for", "item": target, "count": inv.get(target, 0) + n},
+                   f"crafting {n} new {target} unlocks {t.get('tech')}", True)
+        elif t.get("type") == "mine-entity":
+            yield ({"skill": "gather", "item": str(target).split("/")[0], "count": n},
+                   f"mining {target} unlocks {t.get('tech')}", True)
+    if triggers:
+        yield {"skill": "tend"}, "collect plates while a trigger tech is pending", True
+        return
+
     if not _tech(p, "automation"):
         if research.get("current") != "automation":
             yield {"skill": "research", "tech": "automation"}, "research automation", True
