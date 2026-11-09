@@ -43,6 +43,8 @@ PASSIVE = {"chat", "summary", "wait", "add_note", "note"}
 # those as failures. Repeating them with no progress still blocks tend.
 NO_FAIL_BLOCK = {"skill:tend", "skill:build_ghosts"}
 NO_REPEAT_BLOCK = {"skill:build_ghosts"}
+# Repairs are limited by the mod (3 per check), so the coach must not cut them off first.
+REPAIR_PREFIX = "skill:repair_"
 # The mod's reflexes took the character for a fight and cancelled the turn: not the model's fault.
 CANCELLED_COMBAT = "cancelled: combat"
 
@@ -158,7 +160,7 @@ class Coach:
                     b = self.blocks.get(k)
                     if b and b.get("fails"):
                         del self.blocks[k]
-                elif k not in NO_FAIL_BLOCK:
+                elif k not in NO_FAIL_BLOCK and not k.startswith(REPAIR_PREFIX):
                     self.last_fail_turn = self.turn
                     b = self.blocks.setdefault(k, {"fails": 0})
                     b.update(fails=b["fails"] + 1, detail=str(r.get("detail") or "")[:160],
@@ -301,7 +303,7 @@ class Coach:
         self.sent.append(keys)
         if keys and len(self.sent) == REPEAT_LIMIT and len(set(self.sent)) == 1:
             for k in keys:
-                if k not in NO_REPEAT_BLOCK:
+                if k not in NO_REPEAT_BLOCK and not k.startswith(REPAIR_PREFIX):
                     b = self.blocks[k] = {"fails": 0, "repeated": True, "turn": self.turn,
                                           "detail": f"sent {REPEAT_LIMIT} turns in a row with no progress",
                                           "sig": self.progress}

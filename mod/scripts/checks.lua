@@ -6,7 +6,7 @@
 --   fresh: still inside the grace period after the build (not a failure yet)
 --
 -- AIChecks.scan() runs once a second at most CHECKS_PER_PASS checks, round-robin. The build book
--- reads the results through perception.checks. Only runs with the build book on.
+-- reads the results through perception.checks. Does nothing until a base frame exists.
 
 local Base = require("scripts.baseplan")
 
@@ -132,9 +132,10 @@ function CHECK.stamp(character, name, at_u)
   if not plan then return false, "stamp has no plan" end
   local surface = character.surface
   for _, item in ipairs(plan.place) do
-    local e = surface.find_entities_filtered{name = item.name, position = item.position, radius = 0.3, limit = 1}[1]
+    local e = surface.find_entities_filtered{name = item.name, position = item.position, radius = 0.6, limit = 1}[1]
     if not e then return false, "missing " .. item.name .. " at " .. pos_str(item.position), pos_str(item.position) end
-    if e.type ~= "electric-pole" and (e.status == defines.entity_status.no_power or e.status == defines.entity_status.not_plugged_in_anywhere) then
+    if (e.type == "inserter" or e.type == "assembling-machine" or e.type == "lab")
+       and (e.status == defines.entity_status.no_power or e.status == defines.entity_status.not_plugged_in_anywhere) then
       return false, e.name .. " has no power at " .. pos_str(item.position), pos_str(item.position)
     end
   end
@@ -239,9 +240,21 @@ function AIChecks.run(character, key)
   local entry = {
     ok = ok == true, why = why, where = where, since_tick = since, built_tick = built,
     fresh = ok ~= true and game.tick - built < GRACE_TICKS,
+    -- Latched: a later stall (research ends, science backs up) must not send the book backwards.
+    ever_ok = ok == true or (prev ~= nil and prev.ever_ok == true),
+    repairs = (storage.ai_player.check_state.repairs or {})[key] or 0,
   }
   checks[key] = entry
   return entry
+end
+
+--- A repair was attempted for `key`: count it (the build book stops at 3) and re-check soon.
+function AIChecks.note_repair(key)
+  checks_table()
+  local state = storage.ai_player.check_state
+  state.repairs = state.repairs or {}
+  state.repairs[key] = (state.repairs[key] or 0) + 1
+  AIChecks.recheck(key)
 end
 
 --- Check `key` on the next scan, ahead of the round-robin (used right after a repair).
@@ -253,8 +266,6 @@ function AIChecks.recheck(key)
 end
 
 function AIChecks.scan()
-  local setting = settings.global["ai-player-buildbook"]
-  if not (setting and setting.value) then return end
   local character = AICharacter.get_character()
   if not (character and character.valid) then return end
   checks_table()

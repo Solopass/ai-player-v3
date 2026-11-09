@@ -67,6 +67,8 @@ SKILLS: dict[str, list[str]] = {
     "fix_flow":      [],
     "build_base":    [],
     "place_stamp":   ["stamp"],
+    "repair_link":   ["link"],
+    "repair_stamp":  ["stamp", "at_u"],
 }
 
 # Directions the move action accepts
@@ -81,7 +83,7 @@ _NUMERIC_DIRECTIONS = {
 }
 
 
-LAYOUT_SKILLS = {"place_blueprint", "connect_belt", "connect_pipe", "connect_ports", "connect_power", "build_base", "place_stamp"}
+LAYOUT_SKILLS = {"repair_link", "repair_stamp", "place_blueprint", "connect_belt", "connect_pipe", "connect_ports", "connect_power", "build_base", "place_stamp"}
 LAYOUT_ACTIONS = {"place"}
 
 

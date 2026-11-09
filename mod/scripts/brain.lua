@@ -264,7 +264,7 @@ end
 local STRING_FIELDS = {"action","skill","direction","item","name","type","recipe",
                        "ore","output","message","text","title","inventory","slot",
                        "tech","resource","source","drill",
-                       "stamp","side","from_port","to_port"}
+                       "stamp","side","from_port","to_port","link"}
 -- tech/resource/keep are read by skills.lua (research, build_miner, deposit)
 -- but were missing here, so the model's choice was silently dropped.
 local NUMBER_FIELDS = {"count","radius","distance","index","keep","at_u","u"}

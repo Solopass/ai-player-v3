@@ -45,9 +45,9 @@ sys.path.insert(0, str(HERE))
 sys.path.insert(0, str(HERE.parents[1]))
 
 import run_selftest as rs                                    # noqa: E402
-from bridge import goals                                     # noqa: E402
+from bridge import buildbook, goals                          # noqa: E402
 
-SEEDS = [424242, 2476103329, 1873625901, 3598211047]                   # must match SEEDS in selftest.lua
+SEEDS = [424242, 2476103329, 1873625901, 3598211047, 987654321]                   # must match SEEDS in selftest.lua
 DEFAULT_OUT = HERE / "soak-out"            # git-ignored
 ROUTER = "http://127.0.0.1:11440/v1"
 LLM_MODEL = "sol-fast"
@@ -144,10 +144,21 @@ def sample_from(snap: dict) -> dict | None:
         "unfuelled": snap.get("furnaces_unfuelled"), "combat_mode": snap.get("combat_mode"),
         "hand_hauls_last_30m": snap.get("hand_hauls_last_30m", 0),
         "flow_faults_last_30m": snap.get("flow_faults_last_30m", 0),
-        "bus_head_fed": bool((p.get("base") or {}).get("head_fed")),
+        "bus_head_fed": bool(((p.get("checks") or {}).get("trunk:in_fe") or {}).get("ever_ok")
+                             and ((p.get("checks") or {}).get("trunk:in_cu") or {}).get("ever_ok")),
+        "bb_step": buildbook.status(p)[0],
+        "bb_faults": buildbook.status(p)[1],
         "inventory": {i["name"]: i["count"] for i in (p.get("inventory") or [])[:40]
                       if isinstance(i, dict) and i.get("name")},
     }
+
+
+def blocker_line(final: dict) -> str:
+    """One line naming what the build book was stuck on when the run ended."""
+    step, faults = final.get("bb_step"), final.get("bb_faults") or []
+    if not step:
+        return "Build book: not active or finished"
+    return f"**BLOCKED AT {step}**: {'; '.join(faults)}" if faults else f"Build book at step {step}, no failing proof"
 
 
 def milestone_times(samples: list[dict]) -> dict[str, float | None]:
@@ -356,7 +367,7 @@ def evaluate(samples: list[dict], times: dict, bstats: dict | None = None, error
     return {
         "bar": bar,
         "passed": all(bar.values()),
-        "final": {k: last.get(k) for k in ("minute", "goal", "iron_per_min", "copper_per_min", "red_per_min", "techs", "factory_total")},
+        "final": {k: last.get(k) for k in ("bb_step", "bb_faults", "minute", "goal", "iron_per_min", "copper_per_min", "red_per_min", "techs", "factory_total")},
         "score": score,
     }
 
@@ -380,6 +391,7 @@ def write_report(out_dir: Path, out: Path, args, samples, bstats, times, ev, err
          f"**Pass bar (bootstrap, power, automation researched, red cell working): "
          f"{'MET' if ev['passed'] else 'NOT MET'}** " + ", ".join(
              f"{k}={'yes' if v else 'NO'}" for k, v in ev["bar"].items()), "",
+         blocker_line(ev["final"]), "",
          "## Milestone timeline (game minute first seen)"]
     for k, v in times.items():
         L.append(f"- {k}: {v if v is not None else 'never'}")
@@ -418,10 +430,10 @@ def write_report(out_dir: Path, out: Path, args, samples, bstats, times, ev, err
 
 PROBE_MACHINES = (
     "/sc local s=game.surfaces[1] local o={} "
-    "for _,e in pairs(s.find_entities_filtered{type={'assembling-machine','container'}}) do "
+    "for _,e in pairs(s.find_entities_filtered{type={'assembling-machine','container','lab','mining-drill','furnace','boiler'}}) do "
     "local r=e.type=='assembling-machine' and e.get_recipe() "
     "local inv=e.get_inventory(e.type=='container' and defines.inventory.chest or defines.inventory.crafter_input) "
-    "local c={} for _,i in pairs(inv.get_contents()) do c[#c+1]=i.name..'='..i.count end "
+    "local c={} for _,i in pairs(inv and inv.get_contents() or {}) do c[#c+1]=i.name..'='..i.count end "
     "o[#o+1]=string.format('%s %.1f,%.1f %s status=%s [%s]',e.name,e.position.x,e.position.y,r and r.name or '-',"
     "e.status,table.concat(c,' ')) end rcon.print(table.concat(o,'\\n'))"
 )
@@ -476,6 +488,7 @@ def main() -> int:
                     help="stop early after this many game minutes with no progress (0 = never)")
     ap.add_argument("--max-real-min", type=int, default=150, help="give up after this many real minutes")
     ap.add_argument("--buildbook", action="store_true", help="enable Round 20 Build Book state machine")
+    ap.add_argument("--break-trunk-at", type=float, default=0, help="destroy an iron trunk belt at this game minute")
     args = ap.parse_args()
     if args.seed not in SEEDS:
         print(f"seed must be one of {SEEDS} (the mod only arms these)")
@@ -624,6 +637,10 @@ def main() -> int:
                 elif snap and snap.get("error"):
                     notes.append("snapshot error: " + str(snap["error"])[:200])
                 next_tick = tick + TICKS_PER_MIN
+                if args.break_trunk_at and tick >= args.break_trunk_at * TICKS_PER_MIN:
+                    client.send_command("/ai-soak-break-trunk")
+                    notes.append(f"broke an iron trunk belt at minute {tick // TICKS_PER_MIN}")
+                    args.break_trunk_at = 0
                 if tick >= args.minutes * TICKS_PER_MIN:
                     break
                 if args.stall_min and samples:

@@ -1287,8 +1287,17 @@ local function skill_connect_belt(character, p)
   end
   local surface, force = character.surface, character.force
   -- Snap endpoints clear of existing buildings (like assemblers/furnaces) if needed
+  local want_a, want_b = a, b
   a = snap_endpoint_outside_buildings(surface, a, "transport-belt")
   b = snap_endpoint_outside_buildings(surface, b, "transport-belt")
+  if p.exact then
+    -- A moved endpoint leaves a hole in the joint, so say so instead of building it.
+    for _, pair in ipairs({{want_a, a}, {want_b, b}}) do
+      if math.floor(pair[1].x) ~= math.floor(pair[2].x) or math.floor(pair[1].y) ~= math.floor(pair[2].y) then
+        return false, string.format("connect_belt: endpoint {%.1f,%.1f} is blocked", pair[1].x, pair[1].y)
+      end
+    end
+  end
 
   local blocked_at
   local chosen_tiles = nil
@@ -1744,7 +1753,8 @@ local function skill_connect_ports(character, p)
       from = start_pt,
       to = end_pt,
       final_dir = tp.dir,
-      underground = p.underground
+      underground = p.underground,
+      exact = true,
     })
     if ok then
       record_base_link()
@@ -1826,7 +1836,8 @@ local function skill_connect_power(character, p)
 
   -- A pole close enough to supply the target, or a dead island to join (3x3 machine + 2.5 supply).
   local island = surface.find_entities_filtered{type = "electric-pole", force = force, position = target, radius = 4, limit = 1}[1]
-  if best_d and best_d <= (island and 49 or 6.25) then
+  local island_live = island and (not have_nets or generator_nets[island.electric_network_id] == true)
+  if best_d and best_d <= ((island_live and 49) or (island and -1) or 6.25) then
     return true, string.format("connect_power: target {%.1f,%.1f} is already within reach of pole at {%.1f,%.1f}",
       target.x, target.y, best_pole.position.x, best_pole.position.y)
   end
@@ -1834,6 +1845,8 @@ local function skill_connect_power(character, p)
   -- Stop only on reaching the island being wired in; without this, any neighbour of the
   -- starting pole counts as "joined" and nothing gets built.
   local goal = island and island.position or target
+  local base_rec = storage.ai_player and storage.ai_player.base
+  local base_x, base_y = base_rec and base_rec.origin.x, base_rec and base_rec.origin.y
   local plan_poles, joined = AILayout.pole_chain(character, best_pole.position, goal, {},
     {target_network_id = island and island.electric_network_id or -1, max = 60,
      goal_radius = (not island) and 2 or nil})  -- with no island the last pole must supply the target
@@ -1841,7 +1854,11 @@ local function skill_connect_power(character, p)
     return false, string.format("connect_power: no pole route from {%.1f,%.1f} to {%.1f,%.1f}",
       best_pole.position.x, best_pole.position.y, target.x, target.y)
   end
+  if target.x == base_x and target.y == base_y then AIChecks.note_repair("power:bus") end
   if #plan_poles == 0 then
+    if island and not AISkills.is_powered_at(surface, force, goal) then
+      return false, "connect_power: poles are near each other but the target is not on the generator network"
+    end
     return true, "connect_power: already connected"
   end
 
@@ -1851,6 +1868,9 @@ local function skill_connect_power(character, p)
 
   local ok, res = AILayout.build(character, plan)
   if not ok then return false, "connect_power: " .. tostring(res) end
+  if island and not AISkills.is_powered_at(surface, force, goal) then
+    return false, "connect_power: built the poles but the target is still not on the generator network"
+  end
 
   return true, string.format("connect_power: placed %d electric pole(s) from {%.1f,%.1f} to {%.1f,%.1f}",
     #plan_poles, best_pole.position.x, best_pole.position.y, target.x, target.y)
@@ -2564,6 +2584,78 @@ local function skill_place_stamp(character, p)
 end
 
 -- -------------------------------------------------------------------------
+-- repair_link(link) — re-ghost and build what is missing from a stored trunk route.
+-- The router can't be rerun: the surviving belts of the route would block it.
+-- -------------------------------------------------------------------------
+local function skill_repair_link(character, p)
+  local port = p and p.link
+  local link
+  for _, l in pairs(storage.ai_player.base_links or {}) do
+    if l.to_port == port then link = l end
+  end
+  if not (link and link.route) then return false, "repair_link: no stored route for " .. tostring(port) end
+  local surface, force = character.surface, character.force
+  local count = 0
+  for _, t in ipairs(link.route) do
+    local x, y = t.position.x, t.position.y
+    local here = surface.find_entities_filtered{position = t.position, radius = 0.4,
+                                                 type = {"transport-belt", "underground-belt", "entity-ghost"}}
+    if #here == 0 then
+      for _, e in ipairs(surface.find_entities_filtered{area = {{x - 0.5, y - 0.5}, {x + 0.5, y + 0.5}},
+                                                        type = {"tree", "simple-entity"}}) do
+        character.mine_entity(e)
+      end
+      local g = surface.create_entity{name = "entity-ghost", inner_name = t.name or "transport-belt",
+                                      position = t.position, direction = t.direction, type = t.ug_type, force = force}
+      if g then count = count + 1; AIRegistry.register_ghost(g) end
+    end
+  end
+  AIChecks.note_repair("trunk:" .. port)
+  if count == 0 then return false, "repair_link: nothing missing on the " .. port .. " route" end
+  local inv = inv_of(character)
+  if inv.get_item_count("transport-belt") > 0 or inv.get_item_count("underground-belt") > 0 then
+    skill_build_ghosts(character, {})
+  end
+  return true, string.format("repair_link: re-laid %d missing tile(s) on the %s trunk", count, port)
+end
+
+-- -------------------------------------------------------------------------
+-- repair_stamp(stamp, at_u) — place only the entities missing from a placed stamp.
+-- -------------------------------------------------------------------------
+local function skill_repair_stamp(character, p)
+  local name, at_u = p and p.stamp, p and p.at_u
+  local rec
+  for _, s in ipairs(storage.ai_player.placed_stamps or {}) do
+    if s.name == name and s.at_u == at_u then rec = s end
+  end
+  if not rec then return false, "repair_stamp: " .. tostring(name) .. " was never placed" end
+  local plan = Stamps.plan(storage.ai_player.base, name, at_u, rec.side)
+  if not plan then return false, "repair_stamp: no plan for " .. tostring(name) end
+  local surface = character.surface
+  local missing = {}
+  for _, item in ipairs(plan.place) do
+    if not surface.find_entities_filtered{name = item.name, position = item.position, radius = 0.6, limit = 1}[1] then
+      missing[#missing + 1] = item
+    end
+  end
+  local key = string.format("stamp:%s@%d", name, at_u)
+  if #missing == 0 then AIChecks.recheck(key); return false, "repair_stamp: nothing missing" end
+  local fix = {place = missing, skip_flow_check = true}
+  local ready, why = stock_up(character, AILayout.items({fix}), "repair_stamp")
+  if not ready then return false, why end
+  local ok, res = AILayout.build(character, fix)
+  AIChecks.note_repair(key)
+  if not ok then return false, "repair_stamp: " .. tostring(res) end
+  for _, item in ipairs(missing) do
+    if item.entity and item.entity.valid then
+      AIRegistry.own(item.entity)
+      table.insert(rec.entities, item.entity)
+    end
+  end
+  return true, string.format("repair_stamp: replaced %d entit(ies) in %s", #missing, key)
+end
+
+-- -------------------------------------------------------------------------
 -- tend() — look after the AI's own burner base near home in one call:
 -- collect plates/ore from its furnaces and chests, refuel its burners, feed
 -- ore into idle furnaces, and give drills that spill onto the ground a
@@ -2989,6 +3081,8 @@ AISkills.REGISTRY = {
   build_assembler  = skill_build_assembler,
   build_red_cell   = skill_build_red_cell,
   build_green_cell = skill_build_green_cell,
+  repair_link = skill_repair_link,
+  repair_stamp = skill_repair_stamp,
   build_defense    = skill_build_defense,
   build_smelter    = skill_build_smelter,
   fuel_all         = skill_fuel_all,

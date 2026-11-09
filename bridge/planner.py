@@ -77,7 +77,7 @@ def entry_key(d: dict) -> str:
         name = str(d.get("action") or "?")
     parts = [name]
     for k in ("item", "tech", "resource", "recipe", "name", "ore", "output", "count",
-              "from_bp", "from_port", "to_bp", "to_port"):
+              "from_bp", "from_port", "to_bp", "to_port", "stamp", "at_u", "link"):
         # build_miner's count shrinks as drills get built; the move is the same.
         if k == "count" and name == "skill:build_miner":
             continue

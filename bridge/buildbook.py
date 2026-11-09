@@ -89,6 +89,15 @@ def _has_stamp(p: dict, name: str, at_u: int | None = None) -> bool:
     return False
 
 
+def _check(p: dict, key: str) -> dict:
+    return (p.get("checks") or {}).get(key) or {}
+
+
+def _proven(p: dict, *keys: str) -> bool:
+    """Every check has passed at least once. Latched in the mod, so finished steps stay finished."""
+    return all(_check(p, k).get("ever_ok") for k in keys)
+
+
 def _base_links(p: dict) -> list[str]:
     return p.get("base_links") or []
 
@@ -119,6 +128,12 @@ def _has_feed(p: dict, from_bp: str, to_bp: str) -> bool:
 # ---------------------------------------------------------------------------
 
 BUS_BUFFER_U = 38   # first tile past bus_segment@24
+PROOF = {  # what must have passed in the mod's checks before a step counts as done
+    "base_frame": ["power:bus", "stamp:bus_head@0", "stamp:tap_inner@4", "stamp:tap_outer@8",
+                   "stamp:bus_segment@10", "stamp:bus_segment@24", f"stamp:bus_buffer@{BUS_BUFFER_U}"],
+    "resource_trunks": ["trunk:in_fe", "trunk:in_cu"],
+    "red_and_lab": ["stamp:gear_red@9", "stamp:red_feed@6", "stamp:lab_row@23", "cell:gear_red", "labs:lab_row"],
+}
 FIELD_FURNACES = 4  # 75 plates/min per field; without a count build_miner makes 1 drill, 1 furnace
 
 BOOTSTRAP_WANT = [
@@ -299,6 +314,7 @@ def _step_base_frame_done(p: dict) -> bool:
         and _has_stamp(p, "bus_segment", 24)
         and _has_stamp(p, "bus_buffer", BUS_BUFFER_U)
         and bool(p.get("base_powered"))
+        and _proven(p, *PROOF["base_frame"])
     )
 
 
@@ -340,7 +356,7 @@ def _step_base_frame_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
 
 
 def _step_trunks_done(p: dict) -> bool:
-    return _has_trunk(p, "in_fe") and _has_trunk(p, "in_cu")
+    return _has_trunk(p, "in_fe") and _has_trunk(p, "in_cu") and _proven(p, *PROOF["resource_trunks"])
 
 
 def _step_trunks_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
@@ -360,6 +376,7 @@ def _step_red_and_lab_done(p: dict) -> bool:
         and _has_stamp(p, "red_feed", 6)
         and _has_stamp(p, "lab_row", 23)
         and _has_feed(p, "gear_red", "lab_row")
+        and _proven(p, *PROOF["red_and_lab"])
     )
 
 
@@ -483,6 +500,25 @@ STEPS: list[dict[str, Any]] = [
 ]
 
 
+MAX_REPAIRS = 3
+
+
+def _repairs(p: dict) -> Iterator[tuple[dict, str, bool]]:
+    """Named fixes for what the checks say is broken. Faults with no fix stay visible in the checks."""
+    for key, c in sorted((p.get("checks") or {}).items()):
+        if c.get("ok") or c.get("fresh") or int(c.get("repairs") or 0) >= MAX_REPAIRS:
+            continue
+        why = str(c.get("why") or "")
+        kind, _, what = key.partition(":")
+        if kind == "trunk" and why.startswith(("gap", "no belt")):
+            yield {"skill": "repair_link", "link": what}, f"{key}: {why}", True
+        elif kind == "stamp" and why.startswith("missing"):
+            stamp, _, at_u = what.partition("@")
+            yield {"skill": "repair_stamp", "stamp": stamp, "at_u": int(at_u)}, f"{key}: {why}", True
+        elif key == "power:bus" and p.get("base"):
+            yield {"skill": "connect_power", "to": p["base"]["origin"]}, f"{key}: {why}", True
+
+
 COAL_STEPS = {"mining_fields", "base_frame", "resource_trunks", "red_and_lab", "logistics_and_green", "expansion"}
 
 
@@ -505,5 +541,28 @@ def candidates(p: dict, blocked=frozenset()) -> Iterator[tuple[dict, str, bool]]
         # Yield moves for this active step
         if sid in COAL_STEPS:
             yield from _keep_coal(p)
+            if int((p.get("ghosts") or {}).get("count") or 0) > 0:
+                yield {"skill": "build_ghosts"}, "finish the belts already laid out", True
+            yield from _repairs(p)
         yield from step["moves"](p)
+        if sid in COAL_STEPS:
+            yield {"skill": "tend"}, "keep the base running while the checks prove this step", True
         return
+
+
+def status(p: dict) -> tuple[str | None, list[str]]:
+    """The active step and what is holding it up, for reports."""
+    done: set[str] = set()
+    for step in STEPS:
+        if step["done"](p):
+            done.add(step["id"])
+        elif all(pr in done for pr in step["prereqs"]):
+            faults = []
+            for key in PROOF.get(step["id"], []):
+                c = _check(p, key)
+                if not c:
+                    faults.append(f"{key}: not checked yet")
+                elif not c.get("ever_ok"):
+                    faults.append(f"{key}: {c.get('why')}")
+            return step["id"], faults
+    return None, []

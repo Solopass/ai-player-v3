@@ -64,6 +64,8 @@ OPTIONAL: dict[str, list[str]] = {
     "fix_flow": ["radius"],
     "build_base": [],
     "place_stamp": ["at_u", "side", "name", "u"],
+    "repair_link": [],
+    "repair_stamp": [],
     # actions
     "move": ["distance"],
     "mine": ["name", "type", "position"],

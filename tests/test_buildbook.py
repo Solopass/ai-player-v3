@@ -2,6 +2,12 @@ import os
 from bridge import buildbook, planner
 
 
+ALL_PROVEN = {k: {"ok": True, "ever_ok": True} for k in (
+    "power:bus", "stamp:bus_head@0", "stamp:tap_inner@4", "stamp:tap_outer@8", "stamp:bus_segment@10",
+    "stamp:bus_segment@24", "stamp:bus_buffer@38", "trunk:in_fe", "trunk:in_cu", "stamp:gear_red@9",
+    "stamp:red_feed@6", "stamp:lab_row@23", "cell:gear_red", "labs:lab_row")}
+
+
 def test_buildbook_toggle():
     p_off = {"buildbook_enabled": False}
     assert not buildbook.is_enabled(p_off)
@@ -84,7 +90,7 @@ def test_buildbook_fields_step():
         "inventory": {"main": {"copper-plate": 50, "coal": 50}},  # supplied: no _keep_supply moves
     }
     moves = list(buildbook.candidates(p))
-    assert len(moves) == 1
+    assert [m[0]["skill"] for m in moves] == ["build_miner", "tend"]
     assert moves[0][0]["skill"] == "build_miner"
     assert moves[0][0]["resource"] == "iron-ore"
     assert moves[0][0]["output"] == "field"
@@ -92,7 +98,7 @@ def test_buildbook_fields_step():
 
     p["fields"].append({"resource": "iron-ore", "has_output": True})
     moves = list(buildbook.candidates(p))
-    assert len(moves) == 1
+    assert [m[0]["skill"] for m in moves] == ["build_miner", "tend"]
     assert moves[0][0]["skill"] == "build_miner"
     assert moves[0][0]["resource"] == "copper-ore"
     assert moves[0][0]["output"] == "field"
@@ -166,6 +172,7 @@ def test_buildbook_trunks_step():
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
         "base_powered": True,
+        "checks": ALL_PROVEN,
         "placed_stamps": [
             {"name": "bus_head", "at_u": 0},
             {"name": "tap_inner", "at_u": 4},
@@ -203,6 +210,7 @@ def test_buildbook_red_and_lab_step():
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
         "base_powered": True,
+        "checks": ALL_PROVEN,
         "placed_stamps": [
             {"name": "bus_head", "at_u": 0},
             {"name": "tap_inner", "at_u": 4},
@@ -351,6 +359,7 @@ def _red_step_state(**inv):
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
         "base_powered": True,
+        "checks": ALL_PROVEN,
         "placed_stamps": [{"name": n, "at_u": u} for n, u in [
             ("bus_head", 0), ("tap_inner", 4), ("tap_outer", 8), ("bus_segment", 10),
             ("bus_segment", 24), ("bus_buffer", 38), ("red_feed", 6)]],
@@ -415,3 +424,39 @@ def test_wood_gathered_before_wiring_when_short():
     p["base_powered"] = False
     moves = [m[0]["skill"] for m in buildbook.candidates(p)]
     assert moves[:2] == ["gather", "connect_power"]
+
+
+def test_placed_trunks_are_not_done_until_proven():
+    p = _red_step_state()
+    p["checks"] = dict(ALL_PROVEN, **{"trunk:in_fe": {"ok": False, "fresh": True, "why": "gap in the belt route at 1,1"}})
+    assert buildbook._step_trunks_done(p) is False
+
+
+def test_trunk_gap_gets_repair_link():
+    p = _red_step_state()
+    p["checks"] = dict(ALL_PROVEN, **{"trunk:in_fe": {"ok": False, "ever_ok": True, "why": "gap in the belt route at 1,1"}})
+    assert next(buildbook.candidates(p))[0] == {"skill": "repair_link", "link": "in_fe"}
+
+
+def test_repairs_stop_after_three():
+    p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
+    p["checks"] = dict(ALL_PROVEN, **{"trunk:in_fe": {"ok": False, "ever_ok": True, "repairs": 3, "why": "gap at 1,1"}})
+    assert next(buildbook.candidates(p))[0]["skill"] != "repair_link"
+
+
+def test_fresh_fault_is_not_repaired():
+    p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
+    p["checks"] = dict(ALL_PROVEN, **{"trunk:in_fe": {"ok": False, "fresh": True, "why": "gap at 1,1"}})
+    assert all(m[0]["skill"] != "repair_link" for m in buildbook.candidates(p))
+
+
+def test_missing_stamp_entity_gets_repair_stamp():
+    p = _red_step_state()
+    p["checks"] = dict(ALL_PROVEN, **{"stamp:bus_buffer@38": {"ok": False, "why": "missing inserter at 1,1"}})
+    assert next(buildbook.candidates(p))[0] == {"skill": "repair_stamp", "stamp": "bus_buffer", "at_u": 38}
+
+
+def test_ghosts_built_before_moving_on():
+    p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
+    p["ghosts"] = {"count": 3}
+    assert next(buildbook.candidates(p))[0] == {"skill": "build_ghosts"}

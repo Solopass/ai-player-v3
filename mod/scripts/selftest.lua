@@ -14,7 +14,7 @@
 
 AISelftest = {}
 
-local SEEDS = {[424242] = true, [2476103329] = true, [1873625901] = true, [3598211047] = true}   -- keep in sync with run_soak.py
+local SEEDS = {[424242] = true, [2476103329] = true, [1873625901] = true, [3598211047] = true, [987654321] = true}   -- keep in sync with run_soak.py
 local OUT = "ai-player/selftest.json"
 local FACINGS = {"north", "east", "south", "west"}
 local STEP = {north = {0, -1}, east = {1, 0}, south = {0, 1}, west = {-1, 0}}
@@ -2485,6 +2485,19 @@ end)
 
 -- /ai-soak-raid <small> [<medium>]: biters 45 tiles from home on a side that changes every
 -- call, sent at home. (Medium ones shrug off firearm magazines: the AI can only run from those.)
+-- /ai-soak-break-trunk: destroy one built belt in the middle of the iron trunk (repair test).
+soak_command("ai-soak-break-trunk", function()
+  local ch = storage.ai_player and storage.ai_player.character
+  if not (ch and ch.valid) then return end
+  for _, l in pairs(storage.ai_player.base_links or {}) do
+    if l.to_port == "in_fe" and l.route then
+      local t = l.route[math.floor(#l.route / 2)]
+      local e = t and ch.surface.find_entity(t.name or "transport-belt", t.position)
+      if e then e.destroy() end
+    end
+  end
+end)
+
 soak_command("ai-soak-raid", function(cmd)
   local n, m = (cmd.parameter or ""):match("(%d+)%s*(%d*)")
   n, m = tonumber(n) or 4, tonumber(m) or 0
