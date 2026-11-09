@@ -263,10 +263,15 @@ end
 
 local STRING_FIELDS = {"action","skill","direction","item","name","type","recipe",
                        "ore","output","message","text","title","inventory","slot",
-                       "tech","resource","source","drill"}
+                       "tech","resource","source","drill",
+                       "stamp","side","from_port","to_port"}
 -- tech/resource/keep are read by skills.lua (research, build_miner, deposit)
 -- but were missing here, so the model's choice was silently dropped.
-local NUMBER_FIELDS = {"count","radius","distance","index","keep"}
+local NUMBER_FIELDS = {"count","radius","distance","index","keep","at_u","u"}
+local BOOL_FIELDS = {"plate_belt","underground"}
+local ID_FIELDS = {"from_bp","to_bp"}  -- a name or a placed-blueprint index
+-- Anything not listed above never reaches a skill. tests/test_action_fields.py keeps this in
+-- step with the bridge's schema.
 local POSITION_FIELDS = {"position","from","to"}
 
 local function parse_actions_legacy(json_str)
@@ -369,6 +374,16 @@ function AIBrain.parse_action_object(obj_str)
     if val then action[field] = tonumber(val) end
   end
 
+  for _, field in ipairs(BOOL_FIELDS) do
+    local val = obj_str:match('"' .. field .. '"%s*:%s*(%a+)')
+    if val == "true" then action[field] = true elseif val == "false" then action[field] = false end
+  end
+  for _, field in ipairs(ID_FIELDS) do
+    local val = json_extract_string(obj_str, field)
+      or tonumber(obj_str:match('"' .. field .. '"%s*:%s*([%-]?%d+)'))
+    if val then action[field] = val end
+  end
+
   -- Position objects {x:N, y:N} (position; from/to for connect_belt)
   for _, field in ipairs(POSITION_FIELDS) do
     local pos_str = obj_str:match('"' .. field .. '"%s*:%s*({[^}]*})')
@@ -408,6 +423,13 @@ local function normalize_action(obj)
   for _, field in ipairs(NUMBER_FIELDS) do
     local v = tonumber(obj[field])
     if v then action[field] = v end
+  end
+  for _, field in ipairs(BOOL_FIELDS) do
+    if type(obj[field]) == "boolean" then action[field] = obj[field] end
+  end
+  for _, field in ipairs(ID_FIELDS) do
+    local v = obj[field]
+    if type(v) == "string" or type(v) == "number" then action[field] = v end
   end
   for _, field in ipairs(POSITION_FIELDS) do
     local p = obj[field]

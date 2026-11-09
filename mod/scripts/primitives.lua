@@ -312,7 +312,7 @@ local function action_place(character, action)
     local ents = surface.find_entities_filtered{area = area}
     local all_clearable = (#ents > 0)
     for _, e in ipairs(ents) do
-      if e.valid and e.type ~= "resource" then
+      if e.valid and e.type ~= "resource" and e.type ~= "corpse" then  -- stumps and remnants don't collide
         local clearable = (e.type == "item-entity")
           or (e.type == "tree")
           or (e.type == "simple-entity" and e.prototype.count_as_rock_for_filtered_deconstruction)
@@ -349,9 +349,16 @@ local function action_place(character, action)
       force     = character.force,
       build_check_type = defines.build_check_type.manual,
     }) then
+      local proto_b = prototypes.entity[item_name]
+      local half_w, half_h = (proto_b and proto_b.tile_width or 1) / 2, (proto_b and proto_b.tile_height or 1) / 2
+      local px, py = action.position.x or action.position[1], action.position.y or action.position[2]
+      local found = {}
+      for _, e in ipairs(surface.find_entities_filtered{area = {{px - half_w, py - half_h}, {px + half_w, py + half_h}}, limit = 6}) do
+        found[#found + 1] = string.format("%s@%.1f,%.1f", e.name, e.position.x, e.position.y)
+      end
       return false, string.format(
         "place: '%s' cannot be legally placed at {%d,%d} (blocked, misaligned, or wrong tile)",
-        item_name, px, py)
+        item_name, px, py) .. " [found: " .. (#found > 0 and table.concat(found, ", ") or "nothing") .. "; tile " .. surface.get_tile(px, py).name .. "]"
     end
   end
 

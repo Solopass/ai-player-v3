@@ -75,12 +75,13 @@ def test_buildbook_fields_step():
     p = {
         "buildbook_enabled": True,
         "factory": {
-            "miners_by_resource": {"coal": 1, "iron-ore": 2, "copper-ore": 1, "stone": 1},
+            "miners_by_resource": {"coal": 3, "iron-ore": 2, "copper-ore": 1, "stone": 1},
             "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
-        "research": {"done": {"automation": True, "electric-mining-drill": True}},
+        "research": {"done": {"automation": True, "electric-mining-drill": True, "logistics": True}},
         "fields": [],
+        "inventory": {"main": {"copper-plate": 50, "coal": 50}},  # supplied: no _keep_supply moves
     }
     moves = list(buildbook.candidates(p))
     assert len(moves) == 1
@@ -102,12 +103,13 @@ def test_buildbook_base_frame_steps():
     # 1. Base site needed
     p = {
         "buildbook_enabled": True,
+        "inventory": {"coal": 50},
         "factory": {
-            "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
+            "miners_by_resource": {"coal": 3, "stone": 1, "iron-ore": 4, "copper-ore": 3},
             "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
-        "research": {"done": {"automation": True, "electric-mining-drill": True}},
+        "research": {"done": {"automation": True, "electric-mining-drill": True, "logistics": True}},
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": None,
         "placed_stamps": [],
@@ -154,20 +156,23 @@ def test_buildbook_base_frame_steps():
 def test_buildbook_trunks_step():
     p = {
         "buildbook_enabled": True,
+        "inventory": {"coal": 50},
         "factory": {
-            "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
+            "miners_by_resource": {"coal": 3, "stone": 1, "iron-ore": 4, "copper-ore": 3},
             "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
-        "research": {"done": {"automation": True, "electric-mining-drill": True}},
+        "research": {"done": {"automation": True, "electric-mining-drill": True, "logistics": True}},
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
+        "base_powered": True,
         "placed_stamps": [
             {"name": "bus_head", "at_u": 0},
             {"name": "tap_inner", "at_u": 4},
             {"name": "tap_outer", "at_u": 8},
             {"name": "bus_segment", "at_u": 10},
             {"name": "bus_segment", "at_u": 24},
+            {"name": "bus_buffer", "at_u": 38},
         ],
         "base_links": [],
     }
@@ -188,41 +193,44 @@ def test_buildbook_trunks_step():
 def test_buildbook_red_and_lab_step():
     p = {
         "buildbook_enabled": True,
+        "inventory": {"iron-plate": 500, "copper-plate": 200, "coal": 50},
         "factory": {
-            "miners_by_resource": {"coal": 1, "stone": 1, "iron-ore": 4, "copper-ore": 3},
+            "miners_by_resource": {"coal": 3, "stone": 1, "iron-ore": 4, "copper-ore": 3},
             "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1},
         },
         "power": {"has_grid": True},
-        "research": {"done": {"automation": True, "electric-mining-drill": True}},
+        "research": {"done": {"automation": True, "electric-mining-drill": True, "logistics": True}},
         "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
         "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
+        "base_powered": True,
         "placed_stamps": [
             {"name": "bus_head", "at_u": 0},
             {"name": "tap_inner", "at_u": 4},
             {"name": "tap_outer", "at_u": 8},
             {"name": "bus_segment", "at_u": 10},
             {"name": "bus_segment", "at_u": 24},
+            {"name": "bus_buffer", "at_u": 38},
         ],
         "base_links": [
             "field:iron-ore:plate_output->base:in_fe",
             "field:copper-ore:plate_output->base:in_cu",
         ],
     }
-    # 1. gear_red at u=9
-    moves = list(buildbook.candidates(p))
-    assert moves[0][0]["skill"] == "place_stamp"
-    assert moves[0][0]["stamp"] == "gear_red"
-    assert moves[0][0]["at_u"] == 9
-
-    # 2. red_feed at u=6
-    p["placed_stamps"].append({"name": "gear_red", "at_u": 9})
+    # 1. red_feed at u=6 comes first, so iron can't fill both lanes of gear_red's feed
     moves = list(buildbook.candidates(p))
     assert moves[0][0]["skill"] == "place_stamp"
     assert moves[0][0]["stamp"] == "red_feed"
     assert moves[0][0]["at_u"] == 6
 
-    # 3. lab_row at u=23
+    # 2. gear_red at u=9
     p["placed_stamps"].append({"name": "red_feed", "at_u": 6})
+    moves = list(buildbook.candidates(p))
+    assert moves[0][0]["skill"] == "place_stamp"
+    assert moves[0][0]["stamp"] == "gear_red"
+    assert moves[0][0]["at_u"] == 9
+
+    # 3. lab_row at u=23
+    p["placed_stamps"].append({"name": "gear_red", "at_u": 9})
     moves = list(buildbook.candidates(p))
     assert moves[0][0]["skill"] == "place_stamp"
     assert moves[0][0]["stamp"] == "lab_row"
@@ -301,9 +309,109 @@ def test_buildbook_research_bootstrap_handles_craft_trigger():
         "research": {"done": {}, "current": None,
                      "triggers": [{"tech": "automation-science-pack", "type": "craft-item",
                                    "target": "lab", "count": 1}]},
-        "inventory": {"main": {"lab": 0}},
+        "inventory": {"main": {"lab": 0, "copper-plate": 50, "coal": 50}},
     }
     moves = list(buildbook.candidates(p))
     assert moves[0][0] == {"skill": "craft_for", "item": "lab", "count": 1}
     assert not any(m[0].get("skill") == "research" for m in moves)
     assert not any(m[0].get("item") == "automation-science-pack" for m in moves)
+
+
+def test_fields_step_adds_copper_burner_when_copper_starved():
+    from bridge import buildbook
+    p = {"inventory": {"main": {"copper-plate": 0, "coal": 50}},
+         "factory": {"miners_by_resource": {"copper-ore": 1, "coal": 1}}, "fields": []}
+    moves = [m for m, _, _ in buildbook._step_fields_moves(p)]
+    assert moves[0] == {"skill": "build_miner", "resource": "copper-ore", "output": "furnace"}
+
+
+def test_bootstrap_stays_done_once_power_is_up():
+    from bridge import buildbook
+    p = {"power": {"has_grid": True}, "factory": {"by_type": {"boiler": 1, "steam-engine": 2},
+                                                   "miners_by_resource": {}}}
+    assert buildbook._step_bootstrap_done(p)
+
+
+def test_research_step_gets_logistics_before_fields():
+    p = {"research": {"done": {"automation": True, "electric-mining-drill": True}},
+         "inventory": {"main": {"copper-plate": 50, "coal": 50, "automation-science-pack": 20}},
+         "factory": {"by_type": {"lab": 1}}}
+    assert not buildbook._step_research_bootstrap_done(p)
+    assert {"skill": "research", "tech": "logistics"} in [m for m, _, _ in buildbook._step_research_bootstrap_moves(p)]
+
+
+def _red_step_state(**inv):
+    return {
+        "buildbook_enabled": True,
+        "inventory": {"coal": 50, **inv},
+        "factory": {"miners_by_resource": {"coal": 3, "stone": 1, "iron-ore": 4, "copper-ore": 3},
+                    "by_type": {"boiler": 1, "steam-engine": 2, "lab": 1}},
+        "power": {"has_grid": True},
+        "research": {"done": {"automation": True, "electric-mining-drill": True, "logistics": True}},
+        "fields": [{"resource": "iron-ore", "has_output": True}, {"resource": "copper-ore", "has_output": True}],
+        "base": {"origin": {"x": 0, "y": 0}, "dir": "east", "length": 60, "slots": {}},
+        "base_powered": True,
+        "placed_stamps": [{"name": n, "at_u": u} for n, u in [
+            ("bus_head", 0), ("tap_inner", 4), ("tap_outer", 8), ("bus_segment", 10),
+            ("bus_segment", 24), ("bus_buffer", 38), ("red_feed", 6)]],
+        "base_links": ["field:iron-ore:plate_output->base:in_fe", "field:copper-ore:plate_output->base:in_cu"],
+    }
+
+
+def test_buffer_placed_before_trunks():
+    p = _red_step_state()
+    p["placed_stamps"] = [s for s in p["placed_stamps"] if s["name"] != "bus_buffer"]
+    p["base_links"] = []
+    move = next(buildbook.candidates(p))[0]
+    assert (move["stamp"], move["at_u"]) == ("bus_buffer", 38)
+
+
+def test_gear_red_collects_plates_when_short():
+    assert next(buildbook.candidates(_red_step_state(**{"iron-plate": 30})))[0]["skill"] == "tend"
+
+
+def test_gear_red_places_when_plates_on_hand():
+    p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
+    assert next(buildbook.candidates(p))[0]["stamp"] == "gear_red"
+
+
+def test_gear_red_places_once_parts_made_despite_low_plates():
+    p = _red_step_state(**{"iron-plate": 5, "assembling-machine-1": 6})
+    assert next(buildbook.candidates(p))[0]["stamp"] == "gear_red"
+
+
+def test_coal_hand_mined_when_out():
+    p = _red_step_state()
+    p["inventory"] = {}
+    assert next(buildbook.candidates(p))[0] == {"skill": "gather", "item": "coal", "count": 50}
+
+
+def test_coal_drills_added_until_three():
+    p = _red_step_state()
+    p["factory"]["miners_by_resource"]["coal"] = 1
+    move = next(buildbook.candidates(p))[0]
+    assert (move["skill"], move["resource"]) == ("build_miner", "coal")
+
+
+def test_periodic_tend_refuels():
+    p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
+    p["tick"] = 3700
+    assert next(buildbook.candidates(p))[0]["skill"] == "tend"
+    p["tick"] = 5000
+    assert next(buildbook.candidates(p))[0]["stamp"] == "gear_red"
+
+
+def test_bus_wired_to_grid_before_trunks():
+    p = _red_step_state()
+    p["base_powered"] = False
+    p["base_links"] = []
+    p["inventory"]["wood"] = 20
+    move = next(buildbook.candidates(p))[0]
+    assert move == {"skill": "connect_power", "to": {"x": 0, "y": 0}}
+
+
+def test_wood_gathered_before_wiring_when_short():
+    p = _red_step_state()
+    p["base_powered"] = False
+    moves = [m[0]["skill"] for m in buildbook.candidates(p)]
+    assert moves[:2] == ["gather", "connect_power"]

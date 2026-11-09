@@ -350,6 +350,25 @@ Stamps.DEFINITIONS["red_feed"] = {
 }
 
 -- ---------------------------------------------------------------------------
+-- 8. bus_buffer: end of the bus. An inserter pulls from each bus end tile into a
+--    chest, so the bus keeps moving and tend has plates to hand-craft with.
+-- ---------------------------------------------------------------------------
+local bus_buffer_ents = {
+  -- Each picks up from the last bus belt at -u (dir="south"), drops into its chest at +u
+  {name = "inserter",   u = 0.5, v = -1.5, dir = "south", role = "buffer_fe_in"},
+  {name = "iron-chest", u = 1.5, v = -1.5, role = "buffer_fe"},
+  {name = "inserter",   u = 0.5, v = -0.5, dir = "south", role = "buffer_cu_in"},
+  {name = "iron-chest", u = 1.5, v = -0.5, role = "buffer_cu"},
+  {name = "small-electric-pole", u = 0.5, v = 0.5, role = "bus_pole"},
+}
+
+Stamps.DEFINITIONS["bus_buffer"] = {
+  length = 2,
+  entities = bus_buffer_ents,
+  ports = {},
+}
+
+-- ---------------------------------------------------------------------------
 -- Stamp placement API
 -- ---------------------------------------------------------------------------
 function Stamps.plan(base, name, at_u, side)

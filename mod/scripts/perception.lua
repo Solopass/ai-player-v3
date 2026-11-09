@@ -987,6 +987,8 @@ function AIPerception.gather(character)
   perception.flow_faults = #(storage.ai_player and storage.ai_player.flow_faults or {})
   perception.base = storage.ai_player and storage.ai_player.base
   perception.placed_stamps = storage.ai_player and storage.ai_player.placed_stamps or {}
+  perception.base_powered = perception.base ~= nil and perception.base.origin ~= nil
+    and AISkills.is_powered_at(surface, force, perception.base.origin)
   local bb_setting = settings.global["ai-player-buildbook"]
   perception.buildbook_enabled = (bb_setting and bb_setting.value) or false
 

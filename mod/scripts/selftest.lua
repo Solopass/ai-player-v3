@@ -630,6 +630,25 @@ CASES.base_red_chain = {
   end,
 }
 
+-- Moves reach skills through AIBrain.parse_actions, which keeps only listed fields.
+CASES.parse_keeps_params = {
+  delay = 1,
+  setup = function(c) end,
+  run = function(c)
+    c.parsed = AIBrain.parse_actions('[{"skill":"build_miner","output":"field","plate_belt":true},'
+      .. '{"skill":"place_stamp","stamp":"bus_head","at_u":0,"side":"left"},'
+      .. '{"skill":"connect_ports","from_bp":"field:iron-ore","from_port":"plate_output","to_bp":2,"to_port":"in_fe","underground":true}]')
+    return {}
+  end,
+  check = function(c, add)
+    local a, b, d = c.parsed[1], c.parsed[2], c.parsed[3]
+    add("plate_belt kept", a.plate_belt == true, tostring(a.plate_belt))
+    add("stamp fields kept", b.stamp == "bus_head" and b.at_u == 0 and b.side == "left", tostring(b.stamp))
+    add("connect_ports fields kept", d.from_bp == "field:iron-ore" and d.from_port == "plate_output"
+      and d.to_bp == 2 and d.to_port == "in_fe" and d.underground == true, tostring(d.from_bp))
+  end,
+}
+
 CASES.stamp_bus_segment = {
   delay = 30,
   setup = function(c)
@@ -840,6 +859,71 @@ CASES.stamp_red_feed = {
     add("red_feed placed", c.place_ok == true, c.place_err or "ok")
     local belts = c.surface.find_entities_filtered{type = "transport-belt"}
     add("red_feed belts count", #belts == 6, string.format("got %d belts", #belts))
+  end,
+}
+
+CASES.stamp_bus_buffer = {
+  delay = 900,
+  setup = function(c)
+    local facing = c.facing or "east"
+    c.base = {origin = {x = 0, y = 0}, dir = facing}
+    local pw_x, pw_y = Base.to_world(c.base, 13, 3)
+    c.surface.create_entity{name = "electric-energy-interface", position = {pw_x, pw_y}, force = c.force}
+    give(c.character, {["transport-belt"] = 40, ["small-electric-pole"] = 10, ["inserter"] = 4, ["iron-chest"] = 4})
+  end,
+  run = function(c)
+    local ok, err = Stamps.place(c.character, c.base, "bus_segment", 0, "left")
+    if ok then ok, err = Stamps.place(c.character, c.base, "bus_buffer", 14, "left") end
+    c.place_ok, c.place_err = ok, err
+    if not ok then return {} end
+    for u = 0, 13 do
+      for v, plate in pairs({[-1.5] = "iron-plate", [-0.5] = "copper-plate"}) do
+        local x, y = Base.to_world(c.base, u + 0.5, v)
+        local belt = c.surface.find_entity("transport-belt", {x, y})
+        if belt then
+          for _ = 1, 3 do belt.get_transport_line(1).insert_at_back({name = plate, count = 1}) end
+        end
+      end
+    end
+    return {}
+  end,
+  check = function(c, add)
+    add("bus_buffer placed", c.place_ok == true, c.place_err or "ok")
+    local function chest_at(v)
+      local x, y = Base.to_world(c.base, 15.5, v)
+      return c.surface.find_entity("iron-chest", {x, y})
+    end
+    local fe, cu = chest_at(-1.5), chest_at(-0.5)
+    add("both chests exist", fe ~= nil and cu ~= nil, "")
+    if not (fe and cu) then return end
+    local fe_n, cu_n = fe.get_item_count("iron-plate"), cu.get_item_count("copper-plate")
+    add("iron reached its chest only", fe_n > 0 and fe.get_item_count("copper-plate") == 0, fe_n)
+    add("copper reached its chest only", cu_n > 0 and cu.get_item_count("iron-plate") == 0, cu_n)
+    -- the same collection tend does
+    local inv = c.character.get_main_inventory()
+    local before = inv.get_item_count("iron-plate")
+    AISkills.collect_outputs(inv, AIRegistry.owned(c.surface, {"inserter"}), {})
+    add("tend collection takes the iron", inv.get_item_count("iron-plate") - before >= fe_n,
+        inv.get_item_count("iron-plate") - before)
+  end,
+}
+
+CASES.place_over_stump = {
+  delay = 1,
+  setup = function(c)
+    c.base = {origin = {x = 0, y = 0}, dir = "east"}
+    give(c.character, {["small-electric-pole"] = 2, ["inserter"] = 4, ["iron-chest"] = 4})
+    -- A stump (non-colliding corpse) and a real tree under the same machine footprint.
+    local x, y = Base.to_world(c.base, 1.5, -1.5)
+    c.surface.create_entity{name = "tree-04-stump", position = {x - 0.2, y - 0.2}}
+    c.surface.create_entity{name = "tree-04", position = {x + 0.2, y + 0.2}}
+  end,
+  run = function(c)
+    c.place_ok, c.place_err = Stamps.place(c.character, c.base, "bus_buffer", 0, "left")
+    return {}
+  end,
+  check = function(c, add)
+    add("placed over stump and tree", c.place_ok == true, c.place_err or "ok")
   end,
 }
 

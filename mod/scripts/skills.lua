@@ -970,7 +970,7 @@ local function snap_endpoint_outside_buildings(surface, pt, name)
   local ents = surface.find_entities_filtered{area = {{x - 0.4, y - 0.4}, {x + 0.4, y + 0.4}}}
   local blocked_by_building = false
   for _, e in ipairs(ents) do
-    if e.type ~= "tree" and e.type ~= "simple-entity" and e.name ~= name
+    if e.type ~= "tree" and e.type ~= "simple-entity" and e.type ~= "resource" and e.type ~= "corpse" and e.name ~= name
        and not (e.type == "entity-ghost" and e.ghost_name == name) then
       blocked_by_building = true; break
     end
@@ -989,7 +989,7 @@ local function snap_endpoint_outside_buildings(surface, pt, name)
             local es = surface.find_entities_filtered{area = {{tx - 0.4, ty - 0.4}, {tx + 0.4, ty + 0.4}}}
             local b = false
             for _, e in ipairs(es) do
-              if e.type ~= "tree" and e.type ~= "simple-entity" and e.name ~= name
+              if e.type ~= "tree" and e.type ~= "simple-entity" and e.type ~= "resource" and e.type ~= "corpse" and e.name ~= name
                  and not (e.type == "entity-ghost" and e.ghost_name == name) then
                 b = true; break
               end
@@ -1761,6 +1761,26 @@ end
 -- connect_power(to) — chains small electric poles from the active grid
 -- to the target position so unpowered machines are wired into the network.
 -- -------------------------------------------------------------------------
+-- Network ids that actually have a generator on them (poles beside the steam engines).
+function AISkills.powered_networks(surface, force)
+  local nets, any = {}, false
+  for _, g in ipairs(surface.find_entities_filtered{type = "generator", force = force}) do
+    for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = g.position, radius = 6}) do
+      if pole.electric_network_id then nets[pole.electric_network_id] = true; any = true end
+    end
+  end
+  return nets, any
+end
+
+-- Whether a pole next to `pos` (the bus head) is on a generator's network.
+function AISkills.is_powered_at(surface, force, pos)
+  local nets = AISkills.powered_networks(surface, force)
+  for _, pole in ipairs(surface.find_entities_filtered{type = "electric-pole", force = force, position = pos, radius = 2}) do
+    if nets[pole.electric_network_id] then return true end
+  end
+  return false
+end
+
 local function skill_connect_power(character, p)
   local target = p and (p.to or p.position)
   if not (target and target.x and target.y) then
@@ -1769,10 +1789,14 @@ local function skill_connect_power(character, p)
   local surface, force = character.surface, character.force
   local best_pole, best_d = nil, nil
   local poles = surface.find_entities_filtered{type = "electric-pole", force = force, position = target, radius = 300}
+  local generator_nets, have_nets = AISkills.powered_networks(surface, force)
   for _, pole in ipairs(poles) do
     local net = pole.electric_network_id
     local valid_grid = false
-    if net then
+    if have_nets then
+      -- An unpowered island (e.g. the bus) must not count as the grid.
+      valid_grid = net ~= nil and generator_nets[net] == true
+    elseif net then
       local stats = pole.electric_network_statistics
       if stats and stats.input_counts then
         for _, cnt in pairs(stats.input_counts) do
@@ -1780,7 +1804,7 @@ local function skill_connect_power(character, p)
         end
       end
     end
-    if not valid_grid and surface.count_entities_filtered{type = {"generator", "boiler"}, force = force, limit = 1} > 0 then
+    if not valid_grid and not have_nets and surface.count_entities_filtered{type = {"generator", "boiler"}, force = force, limit = 1} > 0 then
       valid_grid = true
     end
     if valid_grid then
@@ -1797,13 +1821,24 @@ local function skill_connect_power(character, p)
     return false, "connect_power: no powered electric pole found within 300 tiles — build_power first"
   end
 
-  if best_d and best_d <= 49 then
+  -- A pole close enough to supply the target, or a dead island to join (3x3 machine + 2.5 supply).
+  local island = surface.find_entities_filtered{type = "electric-pole", force = force, position = target, radius = 4, limit = 1}[1]
+  if best_d and best_d <= (island and 49 or 6.25) then
     return true, string.format("connect_power: target {%.1f,%.1f} is already within reach of pole at {%.1f,%.1f}",
       target.x, target.y, best_pole.position.x, best_pole.position.y)
   end
 
-  local plan_poles, joined = AILayout.pole_chain(character, best_pole.position, target, {})
-  if not plan_poles or #plan_poles == 0 then
+  -- Stop only on reaching the island being wired in; without this, any neighbour of the
+  -- starting pole counts as "joined" and nothing gets built.
+  local goal = island and island.position or target
+  local plan_poles, joined = AILayout.pole_chain(character, best_pole.position, goal, {},
+    {target_network_id = island and island.electric_network_id or -1, max = 60,
+     goal_radius = (not island) and 2 or nil})  -- with no island the last pole must supply the target
+  if not plan_poles then
+    return false, string.format("connect_power: no pole route from {%.1f,%.1f} to {%.1f,%.1f}",
+      best_pole.position.x, best_pole.position.y, target.x, target.y)
+  end
+  if #plan_poles == 0 then
     return true, "connect_power: already connected"
   end
 
@@ -2432,7 +2467,13 @@ end
 local function skill_build_base(character, p)
   p = p or {}
   local surface = character.surface
-  local home = (storage.ai_player and storage.ai_player.home) or character.position
+  -- Anchor between the plate fields so the trunks stay short; the character may be anywhere.
+  local sx, sy, n = 0, 0, 0
+  for _, f in ipairs(storage.ai_player and storage.ai_player.fields or {}) do
+    local out = f.ports and f.ports.plate_output
+    if out and f.surface == surface.name then sx, sy, n = sx + out.x, sy + out.y, n + 1 end
+  end
+  local home = (n > 0 and {x = sx / n, y = sy / n}) or AICharacter.get_home(surface) or character.position
   local opts = {character = character, force = character.force}
   local base, err = Base.find_site(surface, home, opts)
   if not base then

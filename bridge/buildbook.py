@@ -118,6 +118,9 @@ def _has_feed(p: dict, from_bp: str, to_bp: str) -> bool:
 # Step definitions
 # ---------------------------------------------------------------------------
 
+BUS_BUFFER_U = 38   # first tile past bus_segment@24
+FIELD_FURNACES = 4  # 75 plates/min per field; without a count build_miner makes 1 drill, 1 furnace
+
 BOOTSTRAP_WANT = [
     ("coal", 1, "chest"),
     ("iron-ore", 2, "furnace"),
@@ -127,6 +130,8 @@ BOOTSTRAP_WANT = [
 
 
 def _step_bootstrap_done(p: dict) -> bool:
+    if _step_power_done(p):
+        return True  # never fall back to bootstrap once the grid is up; _keep_supply covers depletion
     cur = goals.current(p)
     if cur and cur[1].id != "bootstrap":
         return True
@@ -182,10 +187,11 @@ def _step_power_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
 
 
 def _step_research_bootstrap_done(p: dict) -> bool:
-    return _tech(p, "automation") and _tech(p, "electric-mining-drill")
+    return _tech(p, "automation") and _tech(p, "electric-mining-drill") and _tech(p, "logistics")  # taps need splitters and undergrounds
 
 
 def _step_research_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
+    yield from _keep_supply(p)
     inv = _inv(p)
     research = p.get("research") or {}
 
@@ -218,6 +224,9 @@ def _step_research_bootstrap_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
     elif not _tech(p, "electric-mining-drill"):
         if research.get("current") != "electric-mining-drill":
             yield {"skill": "research", "tech": "electric-mining-drill"}, "research electric-mining-drill", True
+    elif not _tech(p, "logistics"):
+        if research.get("current") != "logistics":
+            yield {"skill": "research", "tech": "logistics"}, "research logistics for bus taps", True
 
     if inv.get("automation-science-pack", 0) < 10:
         yield ({"skill": "craft_for", "item": "automation-science-pack", "count": 10},
@@ -229,14 +238,54 @@ def _step_fields_done(p: dict) -> bool:
     return _has_field(p, "iron-ore") and _has_field(p, "copper-ore")
 
 
+def _keep_supply(p: dict) -> Iterator[tuple[dict, str, bool]]:
+    """Burner drills run dry before the electric fields exist; without copper there are no poles
+    or cable, so the fields can never be built (soak f882d68: copper 0/min from minute 16)."""
+    inv = _inv(p)
+    miners = (p.get("factory") or {}).get("miners_by_resource") or {}
+    if inv.get("coal", 0) < 5 and miners.get("coal", 0) < 1:
+        yield from _goto_ore(p, "coal")
+        yield {"skill": "build_miner", "resource": "coal", "output": "chest"}, "coal for burners", True
+    if not _has_field(p, "copper-ore") and inv.get("copper-plate", 0) < 20 and miners.get("copper-ore", 0) < 3:
+        yield from _goto_ore(p, "copper-ore")
+        yield ({"skill": "build_miner", "resource": "copper-ore", "output": "furnace"},
+               "copper is short: another burner copper drill", True)
+
+
+COAL_DRILLS = 3      # 90 coal/min electric, for the boiler and the field furnaces
+COAL_MIN = 10        # below this, hand-mine: with the grid dead, electric drills can't help
+REFUEL_TICKS = 1800  # tend once per this period; only tend moves coal to boilers and furnaces
+REFUEL_WINDOW = 400  # longer than one turn, so a turn always lands inside it
+
+
+def _keep_coal(p: dict) -> Iterator[tuple[dict, str, bool]]:
+    """One burner drill can't run the base, and once the coal is gone the grid dies and nothing
+    recovers (soak bb-stump: OUT OF COAL on every tend from minute 21)."""
+    from . import planner
+    inv = _inv(p)
+    miners = (p.get("factory") or {}).get("miners_by_resource") or {}
+    if inv.get("coal", 0) < COAL_MIN:
+        yield from _goto_ore(p, "coal", planner.GATHER_NEAR)
+        yield {"skill": "gather", "item": "coal", "count": 50}, "out of coal: mine some by hand", True
+    tick = int(p.get("tick") or 0)
+    if tick and tick % REFUEL_TICKS < REFUEL_WINDOW:
+        yield {"skill": "tend"}, "refuel boilers and furnaces", True
+    if miners.get("coal", 0) < COAL_DRILLS:
+        yield from _goto_ore(p, "coal")
+        yield {"skill": "build_miner", "resource": "coal", "output": "chest"}, "more coal drills", True
+
+
 def _step_fields_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
+    yield from _keep_supply(p)
     if not _has_field(p, "iron-ore"):
         yield from _goto_ore(p, "iron-ore")
-        yield ({"skill": "build_miner", "resource": "iron-ore", "output": "field", "plate_belt": True},
+        yield ({"skill": "build_miner", "resource": "iron-ore", "output": "field", "count": FIELD_FURNACES,
+                "plate_belt": True},
                "build electric iron mining field with smelting", True)
     elif not _has_field(p, "copper-ore"):
         yield from _goto_ore(p, "copper-ore")
-        yield ({"skill": "build_miner", "resource": "copper-ore", "output": "field", "plate_belt": True},
+        yield ({"skill": "build_miner", "resource": "copper-ore", "output": "field", "count": FIELD_FURNACES,
+                "plate_belt": True},
                "build electric copper mining field with smelting", True)
 
 
@@ -248,6 +297,8 @@ def _step_base_frame_done(p: dict) -> bool:
         and _has_stamp(p, "tap_outer", 8)
         and _has_stamp(p, "bus_segment", 10)
         and _has_stamp(p, "bus_segment", 24)
+        and _has_stamp(p, "bus_buffer", BUS_BUFFER_U)
+        and bool(p.get("base_powered"))
     )
 
 
@@ -275,6 +326,17 @@ def _step_base_frame_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
         yield ({"skill": "place_stamp", "stamp": "bus_segment", "at_u": 24, "side": "left"},
                "place bus segment 2 at u=24", True)
         return
+    if not _has_stamp(p, "bus_buffer", BUS_BUFFER_U):
+        yield ({"skill": "place_stamp", "stamp": "bus_buffer", "at_u": BUS_BUFFER_U, "side": "left"},
+               "place plate buffer chests at the end of the bus", True)
+        return
+    if not p.get("base_powered"):
+        inv = _inv(p)
+        if inv.get("wood", 0) < 10 and inv.get("small-electric-pole", 0) < 10:
+            yield {"skill": "gather", "item": "wood", "count": 20}, "wood for the poles to the bus", True
+        yield ({"skill": "connect_power", "to": p["base"]["origin"]},
+               "wire the bus to the steam engines", True)
+        return
 
 
 def _step_trunks_done(p: dict) -> bool:
@@ -301,16 +363,28 @@ def _step_red_and_lab_done(p: dict) -> bool:
     )
 
 
+def _collect_for(p: dict, item: str, want: int, iron: int, copper: int) -> Iterator[tuple[dict, str, bool]]:
+    """Field plates go to the bus, so hand-crafting draws on the bus_buffer chests via tend.
+    Skipped once the stamp's main item is made, so finished parts don't wait on more plates."""
+    inv = _inv(p)
+    if inv.get(item, 0) < want and (inv.get("iron-plate", 0) < iron or inv.get("copper-plate", 0) < copper):
+        yield {"skill": "tend"}, f"collect plates from the bus buffer for {want}x {item}", True
+
+
 def _step_red_and_lab_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
-    if not _has_stamp(p, "gear_red", 9):
-        yield ({"skill": "place_stamp", "stamp": "gear_red", "at_u": 9, "side": "left"},
-               "place gear_red stamp in L1 at u=9", True)
-        return
+    # red_feed first: its belt behind gear_red's first tile keeps that tile straight. Without it
+    # the tile is a curve, iron from the tap fills both lanes and jams the copper lane for good.
     if not _has_stamp(p, "red_feed", 6):
         yield ({"skill": "place_stamp", "stamp": "red_feed", "at_u": 6, "side": "left"},
                "place red_feed stamp at u=6", True)
         return
+    if not _has_stamp(p, "gear_red", 9):
+        yield from _collect_for(p, "assembling-machine-1", 6, 250, 60)
+        yield ({"skill": "place_stamp", "stamp": "gear_red", "at_u": 9, "side": "left"},
+               "place gear_red stamp in L1 at u=9", True)
+        return
     if not _has_stamp(p, "lab_row", 23):
+        yield from _collect_for(p, "lab", 6, 220, 100)
         yield ({"skill": "place_stamp", "stamp": "lab_row", "at_u": 23, "side": "left"},
                "place lab_row stamp in L2 at u=23", True)
         return
@@ -409,6 +483,9 @@ STEPS: list[dict[str, Any]] = [
 ]
 
 
+COAL_STEPS = {"mining_fields", "base_frame", "resource_trunks", "red_and_lab", "logistics_and_green", "expansion"}
+
+
 def candidates(p: dict, blocked=frozenset()) -> Iterator[tuple[dict, str, bool]]:
     """Yield candidates from the first not-done step whose prerequisites are done."""
     done_ids: set[str] = set()
@@ -426,5 +503,7 @@ def candidates(p: dict, blocked=frozenset()) -> Iterator[tuple[dict, str, bool]]
             continue
 
         # Yield moves for this active step
+        if sid in COAL_STEPS:
+            yield from _keep_coal(p)
         yield from step["moves"](p)
         return

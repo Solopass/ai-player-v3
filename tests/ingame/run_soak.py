@@ -416,6 +416,45 @@ def write_report(out_dir: Path, out: Path, args, samples, bstats, times, ev, err
 
 # --- main ---------------------------------------------------------------------
 
+PROBE_MACHINES = (
+    "/sc local s=game.surfaces[1] local o={} "
+    "for _,e in pairs(s.find_entities_filtered{type={'assembling-machine','container'}}) do "
+    "local r=e.type=='assembling-machine' and e.get_recipe() "
+    "local inv=e.get_inventory(e.type=='container' and defines.inventory.chest or defines.inventory.crafter_input) "
+    "local c={} for _,i in pairs(inv.get_contents()) do c[#c+1]=i.name..'='..i.count end "
+    "o[#o+1]=string.format('%s %.1f,%.1f %s status=%s [%s]',e.name,e.position.x,e.position.y,r and r.name or '-',"
+    "e.status,table.concat(c,' ')) end rcon.print(table.concat(o,'\\n'))"
+)
+PROBE_INSERTERS = (
+    "/sc local s=game.surfaces[1] local o={} "
+    "for _,e in pairs(s.find_entities_filtered{type='inserter'}) do "
+    "o[#o+1]=string.format('%.1f,%.1f status=%d pick=%s drop=%s',e.position.x,e.position.y,e.status,"
+    "e.pickup_target and e.pickup_target.name or 'nil',e.drop_target and e.drop_target.name or 'nil') end "
+    "rcon.print(table.concat(o,'\\n'))"
+)
+# Belts that carry plates near the base, a page at a time (RCON replies are size-limited).
+PROBE_BELTS = (
+    "/sc local s=game.surfaces[1] local o={{}} local n=0 "
+    "for _,e in pairs(s.find_entities_filtered{{type={{'transport-belt','underground-belt','splitter'}}}}) do "
+    "n=n+1 if n>{start} and n<={end} then "
+    "local function l(i) local c={{}} for _,x in pairs(e.get_transport_line(i).get_contents()) do "
+    "c[#c+1]=x.name:sub(1,2)..x.count end return table.concat(c,'+') end "
+    "o[#o+1]=string.format('%s %.1f,%.1f d%d %s|%s',e.name:sub(1,1),e.position.x,e.position.y,e.direction,l(1),l(2)) end end "
+    "rcon.print(table.concat(o,'\\n'))"
+)
+
+
+def write_probe(client, path: Path) -> None:
+    """Dump what every machine, chest, inserter and belt holds at the end of the run."""
+    parts = [client.send_command(PROBE_MACHINES), client.send_command(PROBE_INSERTERS)]
+    for start in range(0, 1200, 60):
+        page = client.send_command(PROBE_BELTS.format(start=start, end=start + 60))
+        if not page.strip():
+            break
+        parts.append(page)
+    path.write_text("\n".join(parts), encoding="utf-8")
+
+
 def main() -> int:
     ap = argparse.ArgumentParser()
     ap.add_argument("--no-llm", action="store_true")
@@ -593,6 +632,10 @@ def main() -> int:
                         notes.append(f"stopped early: no progress for {stalled} game minutes since minute {since}")
                         break
             time.sleep(2 if args.speed >= 2 else 3)
+        try:
+            write_probe(client, DEFAULT_OUT / f"{args.label}-probe.txt")
+        except Exception as e:
+            notes.append(f"probe failed: {e}")
         try:
             client.send_command("/quit")
         except Exception:

@@ -322,7 +322,7 @@ function AILayout.pole_chain(character, from, goal, boxes, opts)
   local cur = {x = from.x, y = from.y}
   local target_net = opts.target_network_id
   for _ = 1, opts.max or 24 do
-    if dist2(cur.x, cur.y, goal.x, goal.y) <= (reach - 0.2) ^ 2 then
+    if dist2(cur.x, cur.y, goal.x, goal.y) <= (opts.goal_radius or (reach - 0.2)) ^ 2 then
       return poles, true
     end
     local near = surface.find_entities_filtered{type = "electric-pole", position = cur, radius = reach, force = force}
@@ -1440,7 +1440,7 @@ function AILayout.build(character, plan)
 
     -- Verify first: confirm the spot is blocked ONLY by clearable entities
     for _, e in ipairs(ents) do
-      if e.valid and e.type ~= "resource" then
+      if e.valid and e.type ~= "resource" and e.type ~= "corpse" then  -- stumps and remnants don't collide
         local clearable = (e.type == "item-entity")
           or (e.type == "tree")
           or (e.type == "simple-entity" and e.prototype.count_as_rock_for_filtered_deconstruction)
@@ -1506,7 +1506,7 @@ function AILayout.build(character, plan)
       local covered = false
       for _, q in ipairs(plan.place) do
         local o = q.entity
-        if o ~= e and o.valid and (q.role == "collector" or q.role == "belt" or q.role == "ore_belt" or o.type == "transport-belt") then
+        if o ~= e and o.valid and (q.role == "collector" or q.role == "chest" or q.role == "belt" or q.role == "ore_belt" or o.type == "transport-belt") then
           local bb = o.bounding_box
           -- Burner drills drop right on the collision-box edge: allow a little slack.
           if dp.x >= bb.left_top.x - 0.05 and dp.x <= bb.right_bottom.x + 0.05
