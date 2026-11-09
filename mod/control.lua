@@ -16,6 +16,7 @@ require("scripts.baseplan")
 require("scripts.stamps")
 require("scripts.flowcheck")
 require("scripts.skills")
+require("scripts.checks")
 require("scripts.reflexes")
 require("scripts.selftest")
 require("scripts.selftest_reflex")
@@ -588,6 +589,9 @@ script.on_event(defines.events.on_tick, function(event)
 
   -- Run the next move of the current turn (moves wait for hand-crafting).
   AISkills.step_turn(tick)
+
+  -- Prove what the build book built still works; before the autonomy gate, so results stay current.
+  if tick % 60 == 0 then AIChecks.scan() end
 
   -- Expire stale pending requests
   AIBrain.process_pending(tick)

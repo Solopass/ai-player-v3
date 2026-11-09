@@ -904,6 +904,7 @@ function AIPerception.gather(character)
   end
   table.sort(base_link_keys)
   perception.base_links = base_link_keys
+  perception.checks = storage.ai_player and storage.ai_player.checks or {}
 
   local seen_pipes, pipes = {}, {}
   for _, c in ipairs(storage.ai_player.connected_pipes or {}) do

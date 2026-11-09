@@ -927,6 +927,117 @@ CASES.place_over_stump = {
   end,
 }
 
+-- Round 22: each check passes on a working build and names the fault on a broken one.
+local function check_scene(c, items)
+  c.base = {origin = {x = 0, y = 0}, dir = "east"}
+  local ap = storage.ai_player
+  ap.base, ap.placed_stamps, ap.base_links, ap.checks, ap.check_state = c.base, {}, {}, {}, {}
+  give(c.character, items)
+  c.character.teleport({-40, -40})
+end
+
+local function has(entry, text)
+  return entry ~= nil and entry.why ~= nil and entry.why:find(text, 1, true) ~= nil
+end
+
+CASES.check_power = {
+  delay = 2,
+  setup = function(c) check_scene(c, {["transport-belt"] = 8, ["small-electric-pole"] = 4}) end,
+  run = function(c) return {{skill = "place_stamp", stamp = "bus_head", at_u = 0, side = "left"}} end,
+  check = function(c, add)
+    local before = AIChecks.run(c.character, "power:bus")
+    add("unwired bus is named", before and not before.ok and has(before, "generator network"), before and before.why)
+    c.surface.create_entity{name = "steam-engine", position = {0.5, 5.5}, direction = defines.direction.north, force = c.force}
+    local after = AIChecks.run(c.character, "power:bus")
+    add("bus beside a generator passes", after and after.ok, after and after.why)
+  end,
+}
+
+CASES.check_trunk = {
+  delay = 2,
+  setup = function(c) check_scene(c, {}) end,
+  run = function(c)
+    local s, f = c.surface, c.force
+    local east = defines.direction.east
+    for x = 0, 19 do
+      if x ~= 8 and x ~= 9 and x ~= 10 then
+        local name = (x == 7 or x == 11) and "underground-belt" or "transport-belt"
+        s.create_entity{name = name, position = {x + 0.5, 0.5}, direction = east, force = f,
+                        type = (x == 7 and "input") or (x == 11 and "output") or nil}
+      end
+    end
+    storage.ai_player.base_links["field:iron-ore:plate_output->base:in_fe"] =
+      {to_port = "in_fe", from_pos = {x = 0.5, y = 0.5}, to_pos = {x = 19.5, y = 0.5}, tick = 0}
+    return {}
+  end,
+  check = function(c, add)
+    local key = "trunk:in_fe"
+    local empty = AIChecks.run(c.character, key)
+    add("complete but dry route is named", empty and not empty.ok and has(empty, "has arrived"), empty and empty.why)
+    local last = c.surface.find_entity("transport-belt", {19.5, 0.5})
+    last.get_transport_line(1).insert_at_back({name = "iron-plate", count = 1})
+    local good = AIChecks.run(c.character, key)
+    add("route with plates passes (crosses underground)", good and good.ok, good and good.why)
+    c.surface.find_entity("transport-belt", {14.5, 0.5}).destroy()
+    local broken = AIChecks.run(c.character, key)
+    add("gap is named at the right tile", broken and not broken.ok and broken.where == "14.5,0.5", broken and (broken.why or ""))
+  end,
+}
+
+CASES.check_stamp = {
+  delay = 30,
+  setup = function(c)
+    check_scene(c, {["small-electric-pole"] = 4, ["inserter"] = 4, ["iron-chest"] = 4})
+    local x, y = Base.to_world(c.base, 2, 3)
+    c.surface.create_entity{name = "electric-energy-interface", position = {x, y}, force = c.force}
+  end,
+  run = function(c) return {{skill = "place_stamp", stamp = "bus_buffer", at_u = 0, side = "left"}} end,
+  check = function(c, add)
+    local key = "stamp:bus_buffer@0"
+    local good = AIChecks.run(c.character, key)
+    add("complete stamp passes", good and good.ok, good and good.why)
+    local x, y = Base.to_world(c.base, 0.5, -1.5)
+    c.surface.find_entity("inserter", {x, y}).destroy()
+    local broken = AIChecks.run(c.character, key)
+    add("missing inserter is named", broken and not broken.ok and has(broken, "missing inserter"), broken and broken.why)
+  end,
+}
+
+CASES.check_feed = {
+  delay = 2,
+  setup = function(c) check_scene(c, {}) end,
+  run = function(c)
+    local x, y = Base.to_world(c.base, 9.5, -4.5)
+    c.belt = c.surface.create_entity{name = "transport-belt", position = {x, y}, direction = defines.direction.east, force = c.force}
+    local now = {name = "gear_red", at_u = 9, side = "left", tick = 0, entities = {}}
+    storage.ai_player.placed_stamps = {now, {name = "red_feed", at_u = 6, side = "left", tick = 0, entities = {}}}
+    c.belt.get_transport_line(1).insert_at_back({name = "iron-plate", count = 1})
+    c.belt.get_transport_line(2).insert_at_back({name = "copper-plate", count = 1})
+    return {}
+  end,
+  check = function(c, add)
+    local good = AIChecks.run(c.character, "feed:gear_red")
+    add("separate lanes pass", good and good.ok, good and good.why)
+    c.belt.get_transport_line(2).insert_at_back({name = "iron-plate", count = 1})
+    local mixed = AIChecks.run(c.character, "feed:gear_red")
+    add("iron on the copper lane is named", mixed and not mixed.ok and has(mixed, "mixed"), mixed and mixed.why)
+  end,
+}
+
+CASES.trunk_start_on_ore = {
+  delay = 5,
+  setup = function(c)
+    check_scene(c, {["transport-belt"] = 20})
+    c.surface.create_entity{name = "iron-ore", position = {0.5, 0.5}, amount = 100}
+  end,
+  run = function(c) return {{skill = "connect_belt", from = {x = 0.5, y = 0.5}, to = {x = 6.5, y = 0.5}}} end,
+  check = function(c, add)
+    local at = c.surface.find_entity("transport-belt", {0.5, 0.5})
+      or c.surface.find_entities_filtered{type = "entity-ghost", position = {0.5, 0.5}, radius = 0.3}[1]
+    add("route starts on the ore tile, not beside it", at ~= nil, "")
+  end,
+}
+
 CASES.stamp_lab_row = {
   delay = 10800,
   setup = function(c)

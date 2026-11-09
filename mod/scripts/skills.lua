@@ -1347,6 +1347,7 @@ local function skill_connect_belt(character, p)
 
   if chosen_tiles then
     local tiles = chosen_tiles
+    if storage.ai_player then storage.ai_player.last_route = tiles end
     local placed, marked = 0, 0
     for _, t in ipairs(tiles) do
       local x, y = t.position.x, t.position.y
@@ -1694,6 +1695,8 @@ local function skill_connect_ports(character, p)
       storage.ai_player.base_links[link_key] = {
         from = f_label, from_port = from_port,
         to = t_label, to_port = to_port,
+        from_pos = {x = fp.x, y = fp.y}, to_pos = {x = tp.x, y = tp.y},
+        route = storage.ai_player.last_route,
         tick = game.tick,
       }
     end
