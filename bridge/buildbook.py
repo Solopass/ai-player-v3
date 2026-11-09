@@ -431,8 +431,9 @@ def _step_logistics_and_green_moves(p: dict) -> Iterator[tuple[dict, str, bool]]
 def _step_expansion_moves(p: dict) -> Iterator[tuple[dict, str, bool]]:
     research = p.get("research") or {}
     if not research.get("current"):
+        available = research.get("available")
         for tech in ["steel-processing", "military", "optics", "electronics", "fast-inserter"]:
-            if not _tech(p, tech):
+            if not _tech(p, tech) and (available is None or tech in available):
                 yield {"skill": "research", "tech": tech}, f"expansion research: {tech}", True
                 break
     yield {"skill": "tend"}, "maintain factory expansion and bus throughput", True

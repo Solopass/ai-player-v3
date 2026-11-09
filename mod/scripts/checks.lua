@@ -102,7 +102,13 @@ function CHECK.trunk(character, port)
   for _, l in pairs(storage.ai_player.base_links or {}) do
     if l.to_port == port and l.to_pos then link = l end
   end
-  if not link then return false, "no trunk recorded for " .. port end
+  if not link then
+    -- Linked by a save from before routes were stored: nothing to walk, so don't stall on it.
+    for _, l in pairs(storage.ai_player.base_links or {}) do
+      if l.to_port == port then return true end
+    end
+    return false, "no trunk recorded for " .. port
+  end
   local ok, why, where = walk_route(character.surface, link.from_pos, link.to_pos)
   if not ok then return false, why, where end
 
@@ -268,6 +274,8 @@ end
 function AIChecks.scan()
   local character = AICharacter.get_character()
   if not (character and character.valid) then return end
+  local base = storage.ai_player.base
+  if base and base.surface and base.surface ~= character.surface.name then return end  -- AI is off-planet
   checks_table()
   local state = storage.ai_player.check_state
   local keys = {}

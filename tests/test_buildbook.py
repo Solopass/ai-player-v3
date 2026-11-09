@@ -460,3 +460,8 @@ def test_ghosts_built_before_moving_on():
     p = _red_step_state(**{"iron-plate": 300, "copper-plate": 100})
     p["ghosts"] = {"count": 3}
     assert next(buildbook.candidates(p))[0] == {"skill": "build_ghosts"}
+
+
+def test_expansion_skips_techs_not_available():
+    p = {"research": {"done": {"steel-processing": True}, "available": ["military"]}}
+    assert next(buildbook._step_expansion_moves(p))[0] == {"skill": "research", "tech": "military"}

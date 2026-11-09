@@ -1129,6 +1129,7 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
   local came_ug = {}
   local closed = {}
   local tile_ok = {}     -- per-call cache of tile checks
+  for _, reserved in ipairs(opts and opts.avoid or {}) do tile_ok[tile_key(reserved.x, reserved.y)] = false end
 
   push({x = sx, y = sy, key = start_key, f = heuristic(sx, sy)})
 
@@ -1233,7 +1234,7 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
                 end
               end
               if ex_ok then
-                local hop_cost = (name == "pipe") and (k * 0.9) or (k + (traversable and 1.0 or 0.25))
+                local hop_cost = ((name == "pipe") and (k * 0.9) or (k + (traversable and 1.0 or 0.25))) + ((opts and opts.ug_penalty) or 0)
                 local tent_g = cur_g + hop_cost
                 if tent_g < (g_score[ekey] or math.huge) then
                   local h = heuristic(ex, ey)
@@ -1317,7 +1318,11 @@ local function skill_connect_belt(character, p)
       end
       if ok then
         for _, t in ipairs(tiles) do
-          if not tile_traversable(surface, force, "transport-belt", t.position, t.direction, ends) then
+          local reserved = false
+          for _, r in ipairs(p.avoid or {}) do
+            if math.floor(r.x) == math.floor(t.position.x) and math.floor(r.y) == math.floor(t.position.y) then reserved = true end
+          end
+          if reserved or not tile_traversable(surface, force, "transport-belt", t.position, t.direction, ends) then
             ok = false; blocked_at = t.position; break
           end
         end
@@ -1329,7 +1334,8 @@ local function skill_connect_belt(character, p)
   -- 2. Fall back to A* pathfinder if L-paths are blocked
   if not chosen_tiles then
     local astar_pts = astar_path(surface, force, "transport-belt", a, b, MAX_BELT, {underground = p.underground ~= false,
-      final_dir = p.exact and p.final_dir or nil,
+      final_dir = p.exact and p.final_dir or nil, avoid = p.avoid,
+      ug_penalty = p.exact and 8 or nil,  -- undergrounds cost plates the AI may not have yet; only cross what must be crossed
       max_nodes = p.exact and 8000 or nil, margin = p.exact and 40 or nil, weight = p.exact and 1.5 or nil})  -- long trunks across a map
     if astar_pts and #astar_pts > 0 then
       local tiles = {}
@@ -1736,6 +1742,15 @@ local function skill_connect_ports(character, p)
     return true, string.format("connect_ports: %s:%s and %s:%s are directly adjacent", f_label, from_port, t_label, to_port)
   end
 
+  -- A trunk must not run through the tile the other bus input's trunk has to arrive on.
+  local function reserved_approach()
+    local other = (to_bp == "base") and ((to_port == "in_fe" and "in_cu") or (to_port == "in_cu" and "in_fe"))
+    local op = other and resolve_port("base", other)
+    if not op then return {} end
+    local odx, ody = dir_step(op.dir)
+    return {{x = op.x - odx, y = op.y - ody}}
+  end
+
   local start_pt = {x = fp.x + fdx, y = fp.y + fdy}
   local end_pt = {x = tp.x - tdx, y = tp.y - tdy}
 
@@ -1758,7 +1773,8 @@ local function skill_connect_ports(character, p)
       to = end_pt,
       final_dir = tp.dir,
       underground = p.underground,
-      exact = true,
+      exact = is_buildbook_bp(from_bp) and is_buildbook_bp(to_bp),
+      avoid = reserved_approach(),
     })
     if ok then
       record_base_link()
@@ -2507,6 +2523,7 @@ local function skill_build_base(character, p)
     return false, "build_base: unable to find suitable base corridor (" .. tostring(err) .. ")"
   end
   storage.ai_player = storage.ai_player or {}
+  base.surface = surface.name
   storage.ai_player.base = base
   storage.ai_player.placed_stamps = storage.ai_player.placed_stamps or {}
   return true, string.format("build_base: site established at {%d,%d} facing %s length %d",
@@ -2597,7 +2614,10 @@ local function skill_repair_link(character, p)
   for _, l in pairs(storage.ai_player.base_links or {}) do
     if l.to_port == port then link = l end
   end
-  if not (link and link.route) then return false, "repair_link: no stored route for " .. tostring(port) end
+  if not (link and link.route) then
+    AIChecks.note_repair("trunk:" .. tostring(port))
+    return false, "repair_link: no stored route for " .. tostring(port)
+  end
   local surface, force = character.surface, character.force
   local count = 0
   for _, t in ipairs(link.route) do
@@ -2646,6 +2666,7 @@ local function skill_repair_stamp(character, p)
   if #missing == 0 then AIChecks.recheck(key); return false, "repair_stamp: nothing missing" end
   local fix = {place = missing, skip_flow_check = true}
   local ready, why = stock_up(character, AILayout.items({fix}), "repair_stamp")
+  if not ready and not why:find("retry next move", 1, true) then AIChecks.note_repair(key) end
   if not ready then return false, why end
   local ok, res = AILayout.build(character, fix)
   AIChecks.note_repair(key)
