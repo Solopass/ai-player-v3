@@ -1078,8 +1078,8 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
     return {{x = sx, y = sy}}
   end
   local ends = {[start_key] = true, [goal_key] = true}
-  local min_x, max_x = math.min(sx, gx) - ASTAR_MARGIN, math.max(sx, gx) + ASTAR_MARGIN
-  local min_y, max_y = math.min(sy, gy) - ASTAR_MARGIN, math.max(sy, gy) + ASTAR_MARGIN
+  local min_x, max_x = math.min(sx, gx) - ((opts and opts.margin) or ASTAR_MARGIN), math.max(sx, gx) + ((opts and opts.margin) or ASTAR_MARGIN)
+  local min_y, max_y = math.min(sy, gy) - ((opts and opts.margin) or ASTAR_MARGIN), math.max(sy, gy) + ((opts and opts.margin) or ASTAR_MARGIN)
 
   local allow_ug = (opts == nil) or (opts.underground ~= false)
   local ug_name = (name == "transport-belt") and "underground-belt"
@@ -1090,7 +1090,7 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
 
 
   local function heuristic(x, y)
-    return math.abs(x - gx) + math.abs(y - gy)
+    return (math.abs(x - gx) + math.abs(y - gy)) * ((opts and opts.weight) or 1)
   end
 
   -- min-heap on f
@@ -1140,7 +1140,7 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
   }
 
   local expanded = 0
-  while hn > 0 and expanded < ASTAR_MAX_NODES do
+  while hn > 0 and expanded < ((opts and opts.max_nodes) or ASTAR_MAX_NODES) do
     local current = pop()
     if not closed[current.key] then
       closed[current.key] = true
@@ -1221,7 +1221,9 @@ local function astar_path(surface, force, name, start_pt, goal_pt, max_tiles, op
             if #m_collides > 0 then break end
 
             local ekey = tile_key(ex, ey)
-            if not closed[ekey] then
+            -- An underground exit can't turn, so it may only end a route already heading the right way.
+            local wrong_end = ekey == goal_key and opts and opts.final_dir and opts.final_dir ~= d.dir
+            if not closed[ekey] and not wrong_end then
               local ex_ok = (ekey == goal_key)
               if not ex_ok then
                 ex_ok = tile_ok[ekey]
@@ -1326,7 +1328,9 @@ local function skill_connect_belt(character, p)
 
   -- 2. Fall back to A* pathfinder if L-paths are blocked
   if not chosen_tiles then
-    local astar_pts = astar_path(surface, force, "transport-belt", a, b, MAX_BELT, {underground = p.underground ~= false})
+    local astar_pts = astar_path(surface, force, "transport-belt", a, b, MAX_BELT, {underground = p.underground ~= false,
+      final_dir = p.exact and p.final_dir or nil,
+      max_nodes = p.exact and 8000 or nil, margin = p.exact and 40 or nil, weight = p.exact and 1.5 or nil})  -- long trunks across a map
     if astar_pts and #astar_pts > 0 then
       local tiles = {}
       for i, pt in ipairs(astar_pts) do

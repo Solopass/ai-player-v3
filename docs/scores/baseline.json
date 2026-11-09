@@ -2,73 +2,192 @@
   "424242": {
     "mean_score": {
       "milestones": {
-        "power": 2.1,
-        "electric-mining-drill": null,
+        "red_producing": 7.5,
         "first_mining_field": null,
+        "power": 2.1,
+        "green_producing": null,
         "bus_head_fed": null,
-        "red_producing": null,
-        "lab_row_consuming": null,
-        "green_producing": null
+        "electric-mining-drill": 49.1,
+        "lab_row_consuming": null
       },
       "rates_last_10m": {
-        "iron_per_min": 29.9,
-        "copper_per_min": 14.9,
-        "red_per_min": 0.0,
+        "iron_per_min": 74.3,
+        "copper_per_min": 41.35,
+        "red_per_min": 24.65,
         "green_per_min": 0.0
       },
-      "techs_researched": 4,
-      "flow_faults_last_30m": 0,
-      "attention_share": 0.5,
-      "hand_hauled_last_30m": 0,
-      "mod_errors": 0,
-      "autopilot_share": 0.025
+      "techs_researched": 9.5,
+      "flow_faults_last_30m": 142.0,
+      "attention_share": 0.078,
+      "hand_hauled_last_30m": 1345.0,
+      "mod_errors": 0.0,
+      "autopilot_share": 0.57
     },
     "spread": {
       "milestones": {
-        "power": 0.0,
-        "electric-mining-drill": 0.0,
+        "red_producing": 0.1,
         "first_mining_field": 0.0,
+        "power": 0.0,
+        "green_producing": 0.0,
         "bus_head_fed": 0.0,
-        "red_producing": 0.0,
-        "lab_row_consuming": 0.0,
-        "green_producing": 0.0
+        "electric-mining-drill": 15.0,
+        "lab_row_consuming": 0.0
       },
       "rates_last_10m": {
-        "iron_per_min": 0.0,
-        "copper_per_min": 0.0,
-        "red_per_min": 0.0,
+        "iron_per_min": 2.0,
+        "copper_per_min": 7.7,
+        "red_per_min": 0.1,
         "green_per_min": 0.0
       },
-      "techs_researched": 0.0,
-      "flow_faults_last_30m": 0.0,
-      "attention_share": 0.0,
-      "hand_hauled_last_30m": 0.0,
-      "mod_errors": 0.0,
-      "autopilot_share": 0.0
+      "techs_researched": 3,
+      "flow_faults_last_30m": 284,
+      "attention_share": 0.008,
+      "hand_hauled_last_30m": 1070,
+      "mod_errors": 0,
+      "autopilot_share": 0.039
     },
     "runs": [
       {
         "milestones": {
           "power": 2.1,
-          "electric-mining-drill": null,
+          "electric-mining-drill": 56.6,
           "first_mining_field": null,
           "bus_head_fed": null,
-          "red_producing": null,
+          "red_producing": 7.5,
           "lab_row_consuming": null,
           "green_producing": null
         },
         "rates_last_10m": {
-          "iron_per_min": 29.9,
-          "copper_per_min": 14.9,
-          "red_per_min": 0.0,
+          "iron_per_min": 75.3,
+          "copper_per_min": 37.5,
+          "red_per_min": 24.6,
           "green_per_min": 0.0
         },
-        "techs_researched": 4,
+        "techs_researched": 8,
         "flow_faults_last_30m": 0,
-        "attention_share": 0.5,
-        "hand_hauled_last_30m": 0,
+        "attention_share": 0.074,
+        "hand_hauled_last_30m": 810,
         "mod_errors": 0,
-        "autopilot_share": 0.025
+        "autopilot_share": 0.589
+      },
+      {
+        "milestones": {
+          "power": 2.1,
+          "electric-mining-drill": 41.6,
+          "first_mining_field": null,
+          "bus_head_fed": null,
+          "red_producing": 7.4,
+          "lab_row_consuming": null,
+          "green_producing": null
+        },
+        "rates_last_10m": {
+          "iron_per_min": 73.3,
+          "copper_per_min": 45.2,
+          "red_per_min": 24.7,
+          "green_per_min": 0.0
+        },
+        "techs_researched": 11,
+        "flow_faults_last_30m": 284,
+        "attention_share": 0.082,
+        "hand_hauled_last_30m": 1880,
+        "mod_errors": 0,
+        "autopilot_share": 0.55
+      }
+    ]
+  },
+  "2476103329": {
+    "mean_score": {
+      "milestones": {
+        "red_producing": 7.5,
+        "first_mining_field": null,
+        "power": 2.1,
+        "green_producing": 81.2,
+        "bus_head_fed": null,
+        "electric-mining-drill": 38.5,
+        "lab_row_consuming": null
+      },
+      "rates_last_10m": {
+        "iron_per_min": 135.4,
+        "copper_per_min": 84.0,
+        "red_per_min": 13.05,
+        "green_per_min": 0.2
+      },
+      "techs_researched": 11.0,
+      "flow_faults_last_30m": 168.0,
+      "attention_share": 0.1,
+      "hand_hauled_last_30m": 977.5,
+      "mod_errors": 0.0,
+      "autopilot_share": 0.613
+    },
+    "spread": {
+      "milestones": {
+        "red_producing": 0.1,
+        "first_mining_field": 0.0,
+        "power": 0.0,
+        "green_producing": 0.0,
+        "bus_head_fed": 0.0,
+        "electric-mining-drill": 40.6,
+        "lab_row_consuming": 0.0
+      },
+      "rates_last_10m": {
+        "iron_per_min": 46.2,
+        "copper_per_min": 18.0,
+        "red_per_min": 2.1,
+        "green_per_min": 0.4
+      },
+      "techs_researched": 6,
+      "flow_faults_last_30m": 336,
+      "attention_share": 0.043,
+      "hand_hauled_last_30m": 219,
+      "mod_errors": 0,
+      "autopilot_share": 0.189
+    },
+    "runs": [
+      {
+        "milestones": {
+          "power": 2.1,
+          "electric-mining-drill": 18.2,
+          "first_mining_field": null,
+          "bus_head_fed": null,
+          "red_producing": 7.5,
+          "lab_row_consuming": null,
+          "green_producing": null
+        },
+        "rates_last_10m": {
+          "iron_per_min": 112.3,
+          "copper_per_min": 75.0,
+          "red_per_min": 12.0,
+          "green_per_min": 0.0
+        },
+        "techs_researched": 14,
+        "flow_faults_last_30m": 0,
+        "attention_share": 0.121,
+        "hand_hauled_last_30m": 868,
+        "mod_errors": 0,
+        "autopilot_share": 0.707
+      },
+      {
+        "milestones": {
+          "power": 2.1,
+          "electric-mining-drill": 58.8,
+          "first_mining_field": null,
+          "bus_head_fed": null,
+          "red_producing": 7.4,
+          "lab_row_consuming": null,
+          "green_producing": 81.2
+        },
+        "rates_last_10m": {
+          "iron_per_min": 158.5,
+          "copper_per_min": 93.0,
+          "red_per_min": 14.1,
+          "green_per_min": 0.4
+        },
+        "techs_researched": 8,
+        "flow_faults_last_30m": 336,
+        "attention_share": 0.078,
+        "hand_hauled_last_30m": 1087,
+        "mod_errors": 0,
+        "autopilot_share": 0.518
       }
     ]
   }
